@@ -211,6 +211,11 @@ static void ide_identify(IDEState *s)
         put_le16(p + 87, (1 << 14) | 0);
     }
     put_le16(p + 88, 0x3f | (1 << 13)); /* udma5 set and supported */
+    if (getenv("IPOD_ATA_NO_LBA48")) {
+        /* LBA28 only, as an iFlash85 reports a card under 128 GiB. */
+        put_le16(p + 83, (1 << 14) | (1 << 12));
+        put_le16(p + 86, (1 << 12));
+    }
     put_le16(p + 93, 1 | (1 << 14) | 0x2000);
     /* *(p + 100) := nb_sectors       -- see ide_identify_size */
     /* *(p + 101) := nb_sectors >> 16 -- see ide_identify_size */
