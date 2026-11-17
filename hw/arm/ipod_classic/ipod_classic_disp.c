@@ -4,7 +4,8 @@
  * See include/hw/arm/ipod_classic/ipod_classic_disp.h for the register map and
  * where every line of it comes from. In short: this is the block that holds the
  * panel geometry, the three layer descriptors, the source-address slots and the
- * gamma tables, and it is what the LCD frame engine (LCD +0x70) presents.
+ * gamma tables, and it is what the LCD frame engine (LCD +0x70) presents. The
+ * composed frame goes through the gamma tables on its way to the panel.
  *
  * The model is a register file with honest readback, a loud trace, and a
  * compositor that blits whichever layer slots currently carry a source address
@@ -157,6 +158,7 @@ static void ipod_classic_disp_write(void *opaque, hwaddr offset,
 
     if (gamma) {
         disp_gamma_writes++;
+        s->gamma_dirty = true;
     } else {
         disp_reg_writes++;
     }
@@ -471,6 +473,80 @@ static bool disp_draw_video(IPodClassicDispState *s, uint16_t *fb,
     return drew;
 }
 
+/* ----------------------------------------------------------------- gamma */
+
+/*
+ * One gamma table entry, folded down to an RGB565 component. The table is read
+ * as a map from an 8-bit input level to a 10-bit output level -- the stock ramp
+ * is i * 4, so 255 -> 1020, and that is the only evidence for the widths -- and
+ * the panel holds 5 or 6 bits, so the component is widened to 8 bits (high
+ * bits repeated in the low ones), looked up, and the 10-bit result dropped to
+ * the component's width again. A model choice; see the header.
+ */
+static uint8_t disp_gamma_entry(const uint32_t *table, unsigned v,
+                                unsigned bits)
+{
+    unsigned v8 = bits == 5 ? (v << 3) | (v >> 2) : (v << 2) | (v >> 4);
+    uint32_t out = table[v8] >> 2;
+
+    if (out > 255) {
+        out = 255;
+    }
+    return out >> (8 - bits);
+}
+
+/*
+ * Rebuild the three component lookups from the registers. Table 0 is taken as
+ * red, 1 green, 2 blue -- INFERRED, unverified on hardware, see the header.
+ * With the identity ramp every lookup maps a value to itself, and the
+ * per-frame pass is skipped.
+ */
+static void disp_gamma_rebuild(IPodClassicDispState *s)
+{
+    const uint32_t *r = s->reg + (S5L8702_DISP_GAMMA0 >> 2);
+    const uint32_t *g = r + 256;
+    const uint32_t *b = g + 256;
+    bool was_identity = s->gamma_identity;
+    bool identity = true;
+
+    for (unsigned v = 0; v < 32; v++) {
+        s->gamma_r[v] = disp_gamma_entry(r, v, 5);
+        s->gamma_b[v] = disp_gamma_entry(b, v, 5);
+        identity &= s->gamma_r[v] == v && s->gamma_b[v] == v;
+    }
+    for (unsigned v = 0; v < 64; v++) {
+        s->gamma_g[v] = disp_gamma_entry(g, v, 6);
+        identity &= s->gamma_g[v] == v;
+    }
+    s->gamma_identity = identity;
+    s->gamma_dirty = false;
+
+    if (disp_trace_on() && identity != was_identity) {
+        fprintf(stderr, "DISPTRACE gamma: tables are %s the identity "
+                "(entry 255: r=%u g=%u b=%u)\n",
+                identity ? "back to" : "no longer", r[255], g[255], b[255]);
+    }
+}
+
+/* Put the composed frame through the gamma tables, when they do anything. */
+static void disp_apply_gamma(IPodClassicDispState *s, uint16_t *fb,
+                             size_t pixels)
+{
+    if (s->gamma_dirty) {
+        disp_gamma_rebuild(s);
+    }
+    if (s->gamma_identity) {
+        return;
+    }
+    for (size_t i = 0; i < pixels; i++) {
+        uint16_t p = fb[i];
+
+        fb[i] = (s->gamma_r[p >> 11] << 11) |
+                (s->gamma_g[(p >> 5) & 0x3f] << 5) |
+                s->gamma_b[p & 0x1f];
+    }
+}
+
 /*
  * DisplayLayerOrders, the firmware's table at 0x083f35ec: for each order +0x0d4
  * selects, the blend register -- taken as the stacking position, 0 at the back
@@ -570,6 +646,7 @@ bool ipod_classic_disp_compose(IPodClassicDispState *s, uint16_t *out,
             drew |= disp_draw_layer(s, k, fb, width, height);
         }
     }
+    disp_apply_gamma(s, fb, (size_t)width * height);
     if (disp_trace_on()) {
         unsigned black = 0;
 
@@ -627,10 +704,24 @@ static void ipod_classic_disp_reset(DeviceState *dev)
 
     /*
      * All zero. NOT a measurement: we have no reset values for this block, and
-     * zero is what the guest saw while it was unimplemented, so nothing that
-     * worked before can break on it.
+     * zero is what the guest saw while it was unimplemented. Now that the
+     * gamma tables are honoured, all-zero tables map every component to 0, so
+     * a guest that enables a layer without ever loading the tables would get a
+     * black panel. No guest we have does: the osos loads the identity ramp in
+     * DisplayPipe_Init before it programs any layer, and Rockbox and lcdtest.S
+     * never use this block at all.
      */
     memset(s->reg, 0, sizeof(s->reg));
+    s->gamma_dirty = true;
+    s->gamma_identity = true;
+}
+
+static int ipod_classic_disp_post_load(void *opaque, int version_id)
+{
+    IPodClassicDispState *s = opaque;
+
+    s->gamma_dirty = true;
+    return 0;
 }
 
 static void ipod_classic_disp_realize(DeviceState *dev, Error **errp)
@@ -647,6 +738,7 @@ static const VMStateDescription vmstate_ipod_classic_disp = {
     .name = TYPE_IPOD_CLASSIC_DISP,
     .version_id = 1,
     .minimum_version_id = 1,
+    .post_load = ipod_classic_disp_post_load,
     .fields = (VMStateField[]) {
         VMSTATE_UINT32_ARRAY(reg, IPodClassicDispState, S5L8702_DISP_NREG),
         VMSTATE_END_OF_LIST()

@@ -110,10 +110,11 @@
  *  +0x400..+0x7fc (M) 256-entry gamma/palette table, channel 0
  *  +0x800..+0xbfc (M) channel 1
  *  +0xc00..+0xffc (M) channel 2
- *          0x0806fe9c is the writer and 0x08127268 builds the argument as
- *          tbl[i] = i * 4 for i in 0..255, so what the boot loads is the
- *          identity ramp, left-shifted by two. MEASURED: all 768 words, value
- *          == index * 4, in all three tables.
+ *          0x08088abc (DisplayPipe_SetGammaTables) copies its three argument
+ *          tables here, and its one caller 0x08144158 (DisplayPipe_Init)
+ *          builds them as tbl[i] = i * 4 for i in 0..255, so what the boot
+ *          loads is the identity ramp, left-shifted by two. MEASURED: all 768
+ *          words, value == index * 4, in all three tables.
  *
  * Nothing above +0xfff was touched in a whole diskless boot, so the window is
  * 4 KB and the rest of the 1 MB block still falls to the machine's io floor,
@@ -123,12 +124,23 @@
  * into the panel when the panel is about to be shown. See the layer-descriptor
  * note below, and ipod_classic_disp.c for the composition itself.
  *
- * WHAT IT DOES NOT DO: the gamma tables, the four colour-matrix coefficient
- * tables, the scaler filter tables, the blend modes and the rotate bit in
- * +0x3ac are all stored and read back but none of them affects the picture.
- * The gamma tables are the identity in every boot measured so far -- literally
- * tbl[i] = i * 4 -- so honouring them would change nothing today. The video
- * window's scaler steps are honoured by nearest-neighbour sampling.
+ * THE GAMMA TABLES are honoured, as a model choice built on one measurement:
+ * the stock ramp tops out at 255 * 4 = 1020, so each table is read as a
+ * 256-entry map from an 8-bit input level to a 10-bit output level, and the
+ * composed RGB565 frame goes through it per channel (components widened to 8
+ * bits, looked up, dropped back to 5 or 6 bits) before it reaches the panel.
+ * Whether the pipe indexes, rounds and applies the tables that way is NOT
+ * measured. Table 0 is taken as red, 1 green, 2 blue. That is INFERRED and
+ * unverified on hardware: the firmware's writer carries no colour names and
+ * Apple only ever loads three identical identity ramps, so nothing in the osos
+ * pins a table to a channel. RevolaOS's Night Shift scales green and blue down
+ * under the same assumption, which is why modelling the tables shows anything
+ * -- and also why its warm picture here cannot confirm the order.
+ *
+ * WHAT IT DOES NOT DO: the four colour-matrix coefficient tables, the scaler
+ * filter tables, the blend modes and the rotate bit in +0x3ac are all stored
+ * and read back but none of them affects the picture. The video window's
+ * scaler steps are honoured by nearest-neighbour sampling.
  *
  * A boot with no disk never writes a source address into any slot at all
  * (MEASURED: zero writes to +0x038..+0x0c0 in a 40-second diskless boot,
@@ -312,6 +324,17 @@ struct IPodClassicDispState {
      * a layer stopped covering survives into the next frame.
      */
     uint16_t frame[320 * 240];
+
+    /*
+     * The gamma tables folded down to RGB565 component lookups, rebuilt from
+     * reg[] the first time a frame is composed after a table write. Derived
+     * state: not migrated, and gamma_dirty is set again after a load.
+     */
+    uint8_t gamma_r[32];
+    uint8_t gamma_g[64];
+    uint8_t gamma_b[32];
+    bool gamma_dirty;
+    bool gamma_identity;    /* true when the lookups change nothing */
 };
 
 /*
