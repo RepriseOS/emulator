@@ -821,7 +821,10 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
         shutil.rmtree(run)
     run.mkdir(parents=True)
 
+    # The IMG1 header's size field names the resident body; RevolaOS keeps a
+    # core asset trailer after it that the bootloader leaves on disk.
     image = firmware.read_bytes()
+    image = image[:IMG1_HEADER + struct.unpack_from('<I', image, 0xC)[0]]
     (run / 'body.bin').write_bytes(image[IMG1_HEADER:])
     (run / 'payload.bin').write_bytes(image[file_offset:])
     # APFS clone: instant, and --disk is never written. Without `persist`,
