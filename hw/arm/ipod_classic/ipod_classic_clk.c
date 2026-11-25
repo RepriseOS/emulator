@@ -10,6 +10,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "qemu/bitops.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
 #include "exec/cpu-common.h"
@@ -32,17 +33,9 @@
  */
 #define S5L8702_BOOT_TAG_ADDR   0x2203ff00
 
-static uint64_t ipod_classic_clk_read(void *opaque, hwaddr offset,
-                                      unsigned size)
+static uint32_t ipod_classic_clk_read_word(IPodClassicClkState *s,
+                                           hwaddr offset)
 {
-    IPodClassicClkState *s = opaque;
-
-    if (offset + size > S5L8702_CLK_MEM_SIZE) {
-        qemu_log_mask(LOG_GUEST_ERROR, "%s: read past the block at 0x%"
-                      HWADDR_PRIx "\n", __func__, offset);
-        return 0;
-    }
-
     switch (offset) {
     case S5L8702_CLK_PLLLOCK:
         /*
@@ -67,18 +60,9 @@ static uint64_t ipod_classic_clk_read(void *opaque, hwaddr offset,
     }
 }
 
-static void ipod_classic_clk_write(void *opaque, hwaddr offset,
-                                   uint64_t value, unsigned size)
+static void ipod_classic_clk_write_word(IPodClassicClkState *s,
+                                        hwaddr offset, uint32_t value)
 {
-    IPodClassicClkState *s = opaque;
-
-    if (offset + size > S5L8702_CLK_MEM_SIZE) {
-        qemu_log_mask(LOG_GUEST_ERROR, "%s: write past the block at 0x%"
-                      HWADDR_PRIx " (value 0x%" PRIx64 ")\n", __func__, offset,
-                      value);
-        return;
-    }
-
     switch (offset) {
     case S5L8702_CLK_SWRCON:
         if (value != 0) {
@@ -124,14 +108,14 @@ static void ipod_classic_clk_write(void *opaque, hwaddr offset,
                 if (cs) {
                     CPUARMState *env = &ARM_CPU(cs)->env;
                     warn_report("S5L8702: SUPPRESSED deadlock-watchdog reboot "
-                                "(SWRCON=0x%" PRIx64 ", pc~0x%08x) -- redirecting "
+                                "(SWRCON=0x%" PRIx32 ", pc~0x%08x) -- redirecting "
                                 "CPU to lr=0x%08x so the UI keeps running",
                                 value, pc, env->regs[14]);
                     env->regs[15] = env->regs[14];   /* return from reset routine */
                     cpu_loop_exit(cs);               /* does not return */
                 }
                 warn_report("S5L8702: SUPPRESSED deadlock-watchdog reboot "
-                            "(SWRCON=0x%" PRIx64 ", pc~0x%08x)", value, pc);
+                            "(SWRCON=0x%" PRIx32 ", pc~0x%08x)", value, pc);
                 break;
             }
 
@@ -140,7 +124,7 @@ static void ipod_classic_clk_write(void *opaque, hwaddr offset,
              * exact, and lr is what identifies who asked for the reset.
              */
             warn_report("S5L8702: guest asked for a software reset "
-                        "(SWRCON = 0x%" PRIx64 "), next image \"%s\" pc~0x%08x"
+                        "(SWRCON = 0x%" PRIx32 "), next image \"%s\" pc~0x%08x"
                         " lr=0x%08x sp=0x%08x",
                         value, tag, pc,
                         cs ? ARM_CPU(cs)->env.regs[14] : 0,
@@ -163,11 +147,55 @@ static void ipod_classic_clk_write(void *opaque, hwaddr offset,
     }
 }
 
+/*
+ * Rockbox reads the CG16 dividers (CLK_BASE + 0x00 and 0x08..0x14) as
+ * halfwords, so narrow accesses pick their lanes out of the 32-bit registers
+ * here. The memory core's own widening passes the unaligned offset through
+ * unchanged, which would read the wrong halfword.
+ */
+static uint64_t ipod_classic_clk_read(void *opaque, hwaddr offset,
+                                      unsigned size)
+{
+    IPodClassicClkState *s = opaque;
+
+    if (offset + size > S5L8702_CLK_MEM_SIZE) {
+        qemu_log_mask(LOG_GUEST_ERROR, "%s: read past the block at 0x%"
+                      HWADDR_PRIx "\n", __func__, offset);
+        return 0;
+    }
+    return extract32(ipod_classic_clk_read_word(s, offset & ~3),
+                     (offset & 3) * 8, size * 8);
+}
+
+static void ipod_classic_clk_write(void *opaque, hwaddr offset,
+                                   uint64_t value, unsigned size)
+{
+    IPodClassicClkState *s = opaque;
+    hwaddr word = offset & ~3;
+    uint32_t base;
+
+    if (offset + size > S5L8702_CLK_MEM_SIZE) {
+        qemu_log_mask(LOG_GUEST_ERROR, "%s: write past the block at 0x%"
+                      HWADDR_PRIx " (value 0x%" PRIx64 ")\n", __func__, offset,
+                      value);
+        return;
+    }
+    if (size == 4) {
+        ipod_classic_clk_write_word(s, word, value);
+        return;
+    }
+    /* RSTSR is write-one-to-clear: the other lanes must write zeros. */
+    base = word == S5L8702_CLK_RSTSR ? 0 : s->reg[word / 4];
+    ipod_classic_clk_write_word(s, word,
+                                deposit32(base, (offset & 3) * 8, size * 8,
+                                          value));
+}
+
 static const MemoryRegionOps ipod_classic_clk_ops = {
     .read = ipod_classic_clk_read,
     .write = ipod_classic_clk_write,
     .endianness = DEVICE_NATIVE_ENDIAN,
-    .valid.min_access_size = 4,
+    .valid.min_access_size = 1,
     .valid.max_access_size = 4,
 };
 
