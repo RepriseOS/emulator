@@ -489,6 +489,14 @@ static void ipod_classic_pmu_reset(DeviceState *dev)
      */
     s->reg[PCF5063X_REG_OOCSTAT] = PCF5063X_OOCSTAT_HEALTHY;
     s->reg[PCF5063X_REG_MBCS1] = PCF5063X_MBCS1_HEALTHY;
+
+    /*
+     * Each reset of this model is a power-on from NoPower, so report a cold
+     * boot. With COLDBOOT and GPIO3CFG both clear, Rockbox's
+     * pmu_is_hibernated() (pmu-6g.c) decides the SDRAM is hibernated and its
+     * DFU helpers return straight to DFU.
+     */
+    s->reg[PCF5063X_REG_OOCSHDWN] = PCF5063X_OOCSHDWN_COLDBOOT;
     pmu_update_irq(s);
 }
 
