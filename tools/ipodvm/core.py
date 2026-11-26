@@ -792,11 +792,16 @@ def prepare_disk(base, out, themes=None, clean=True, copies=()):
 def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=False,
            wait=True, boot_timeout=180, elf=None, profile=None, fns=None, trace=False,
            timeline=None, signpost=False, heap=None, symbols=None, cwd=None,
-           power='adapter', persist=False, battery=None, record_audio=False):
+           power='adapter', persist=False, battery=None, record_audio=False,
+           sysinfo=None):
     """Start a VM; with `wait`, return once the first screen is stable."""
     cwd = Path(cwd or Path.cwd())
     firmware = Path(firmware).expanduser().resolve()
     disk = Path(disk).expanduser().resolve()
+    if sysinfo is not None:
+        sysinfo = Path(sysinfo).expanduser().resolve()
+        if not sysinfo.is_file() or sysinfo.stat().st_size != 0x120:
+            raise Failure(f'{sysinfo} must be a 0x120-byte SysInfo block')
     layout = Path(layout) if layout else find_layout(cwd)
     if layout is None and elf:
         layout = find_layout(Path(elf).resolve().parent)
@@ -827,6 +832,8 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
     image = image[:IMG1_HEADER + struct.unpack_from('<I', image, 0xC)[0]]
     (run / 'body.bin').write_bytes(image[IMG1_HEADER:])
     (run / 'payload.bin').write_bytes(image[file_offset:])
+    if sysinfo is not None:
+        shutil.copyfile(sysinfo, run / 'sysinfo.bin')
     # APFS clone: instant, and --disk is never written. Without `persist`,
     # -snapshot keeps guest writes off the clone too.
     subprocess.run(['cp', '-c', str(disk), str(run / 'disk.img')], check=True)
@@ -844,7 +851,11 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
         environment['PMUBATT'] = str(battery)
     title = title or owner_label(name, cwd)
     # QEMU option values escape a comma by doubling it.
-    command = [str(QEMU), '-name', title.replace(',', ',,'), '-M', 'iPod-Classic',
+    # The machine's `sysinfo` property hands the OS a SysInfo block of our own,
+    # e.g. one with the EU region flags set. The run's copy keeps the option
+    # free of commas.
+    machine = 'iPod-Classic' + (f',sysinfo={run / "sysinfo.bin"}' if sysinfo else '')
+    command = [str(QEMU), '-name', title.replace(',', ',,'), '-M', machine,
                '-kernel', str(run / 'body.bin'),
                '-device', f'loader,file={run / "payload.bin"},addr={base:#010x},force-raw=on',
                '-drive', f'if=ide,format=raw,file={run / "disk.img"}',

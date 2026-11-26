@@ -60,6 +60,8 @@ TOOLS = [
                            'the run\'s audio.wav; the result reports its path'},
           'battery': {'type': 'integer', 'minimum': 0, 'maximum': 1023,
                       'description': 'raw battery reading (default 844); see vm_battery'},
+          'sysinfo': {'type': 'string', 'description': '0x120-byte SysInfo block the machine '
+                      'hands the OS instead of its default (region flags are the word at 0x94)'},
           'elf': {'type': 'string', 'description': 'payload.elf matching firmware, for profiling'},
           'profile': {'type': 'array', 'items': {'type': 'string'},
                       'description': 'payload function globs to profile ([] = all); needs elf'},
@@ -219,7 +221,8 @@ def call(name, a):
                            symbols=path('symbols'), cwd=str(repo),
                            power=a.get('power', 'adapter'), persist=a.get('persist', False),
                            battery=a.get('battery'),
-                           record_audio=a.get('record_audio', False))
+                           record_audio=a.get('record_audio', False),
+                           sysinfo=path('sysinfo'))
     if name == 'disk_prepare':
         return core.prepare_disk(a['base'], a['out'], a.get('themes'),
                                  not a.get('keep_themes', False))

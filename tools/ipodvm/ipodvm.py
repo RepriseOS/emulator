@@ -206,6 +206,9 @@ def main():
     p.add_argument('--battery', type=int, metavar='RAW',
                    help=f'raw battery reading, 0-{core.MAX_BATTERY} '
                         f'(default {core.DEFAULT_BATTERY})')
+    p.add_argument('--sysinfo', metavar='FILE',
+                   help='0x120-byte SysInfo block the machine hands the OS instead of its '
+                        'default (region flags are the word at 0x94)')
     p.add_argument('--no-wait', action='store_true', help='return without waiting for boot')
     p.add_argument('--boot-timeout', type=int, default=180)
     p.add_argument('--elf', help='payload.elf matching --firmware, for --profile')
@@ -225,7 +228,7 @@ def main():
         a.name, a.firmware, a.disk, a.layout, a.title, a.headless, a.pause, not a.no_wait,
         a.boot_timeout, a.elf, a.profile, a.fn, a.trace, a.timeline, a.signpost, a.heap,
         a.symbols, power=a.power, persist=a.persist, battery=a.battery,
-        record_audio=a.record_audio))
+        record_audio=a.record_audio, sysinfo=a.sysinfo))
 
     p = sub.add_parser('disk', help='clone a test disk and install theme packs')
     p.add_argument('--base', required=True, help='disk image to clone (never modified)')

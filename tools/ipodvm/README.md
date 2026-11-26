@@ -88,6 +88,14 @@ in the frame. Standby or a wake at 0 powers off without the screen, so lower
 the reading while the VM is awake. The Charging screen on the adapter does
 not follow the reading.
 
+`launch --sysinfo FILE` hands the OS a 0x120-byte SysInfo block of your own
+instead of the machine's default (QEMU `-M iPod-Classic,sysinfo=FILE`). The
+firmware reads its region flags from the word at 0x94: bit 0 marks an iPod
+with the EU volume ceiling, bit 7 one with the EU Volume Limit screens and the
+high-volume warning. A block needs the machine's hardware id at 0x84, DRAM
+size and base at 0xe0 and 0xe4 and the loader version at 0x11c (see
+`S5L8702_SYSINFO_*` in `include/hw/arm/ipod_classic/ipod_classic.h`).
+
 `speed N` fast-forwards guest time on a running VM (QMP
 `qom-set /machine speed N`, 1–64, 1 = real time). It runs the timer block N
 times faster, and the firmware takes its kernel tick (timer B) and its
