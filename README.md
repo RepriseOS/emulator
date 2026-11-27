@@ -285,7 +285,7 @@ machine. RepriseOS test VMs are normally launched and driven with
 [Running the music player](#running-the-music-player):
 
 ```sh
-python3 tools/ipodvm/ipodvm.py launch --firmware <osos-cfw.bin> --disk <disk.img>
+python3 tools/ipodvm/ipodvm.py launch --firmware <reprise.bin> --disk <disk.img>
 ```
 
 ![Firmware 2.0.5 with SM1_SYNC: Songs, Now Playing, the volume bar, and paused](docs/screenshots/classic-2.0.5.png)
@@ -315,16 +315,17 @@ signed for that device's GUID.
 ### Files and disks for `run7g.sh`
 
 You need an iPod Classic with RepriseOS installed, whose disk holds the decrypted
-`osos-cfw.bin` and `cfw-loader.bin`, and `iPod_38.2.0.5.ipsw` for the firmware
-partition. A disk with music also needs `ffmpeg`, `dosfstools`, `mtools`, `libplist`
-and a built [libgpod](https://github.com/fadingred/libgpod) source tree
-(`src/.libs/libgpod.a`).
+`reprise.bin` and `loader.bin` under `/Reprise/Firmware`, and `iPod_38.2.0.5.ipsw`
+for the firmware partition. A disk with music also needs `ffmpeg`, `dosfstools`,
+`mtools`, `libplist` and a built [libgpod](https://github.com/fadingred/libgpod)
+source tree (`src/.libs/libgpod.a`).
 
 ```sh
 # The firmware, from the iPod's own disk. sysinfo.bin identifies the device:
 # keep it out of anything you publish.
 python3 tools/ipod_classic/reprise_split.py \
-        /Volumes/IPOD/osos-cfw.bin /Volumes/IPOD/cfw-loader.bin assets/classic7g
+        /Volumes/IPOD/Reprise/Firmware/reprise.bin \
+        /Volumes/IPOD/Reprise/Firmware/loader.bin assets/classic7g
 
 # The firmware partition, out of the .ipsw (it is a zip).
 mkdir -p assets/ipsw-2.0.5 && unzip -o iPod_38.2.0.5.ipsw -d assets/ipsw-2.0.5

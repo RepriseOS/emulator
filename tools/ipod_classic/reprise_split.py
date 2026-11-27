@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Turn the boot files of a RepriseOS iPod into what run7g.sh loads.
 
-    reprise_split.py <osos-cfw.bin> <cfw-loader.bin> <outdir>
+    reprise_split.py <reprise.bin> <loader.bin> <outdir>
 
-Both inputs sit in the root of the iPod's disk when RepriseOS is installed
-(https://github.com/lgreitis/osos-lab). They are already decrypted, so this
-needs neither DFU nor the device's key -- just the iPod mounted as a disk.
+Both inputs sit in /Reprise/Firmware on the iPod's disk when RepriseOS is
+installed (https://github.com/lgreitis/osos-lab). They are already decrypted,
+so this needs neither DFU nor the device's key -- just the iPod mounted as a
+disk.
 
 Writes three files into <outdir>:
 

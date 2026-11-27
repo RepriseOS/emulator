@@ -43,7 +43,7 @@ TOOLS = [
          'a live window unless headless. The firmware enters standby after about two '
          'minutes idle only on battery or USB power; any key wakes it. vm_power changes '
          'the power while running. Audio is recorded only with record_audio.',
-         {'firmware': {'type': 'string', 'description': 'path to osos-cfw.bin'},
+         {'firmware': {'type': 'string', 'description': 'path to reprise.bin'},
           'disk': {'type': 'string', 'description': 'test disk image (cloned, never modified)'},
           'repo': {'type': 'string', 'description': 'firmware repository (for '
                    'payload/native/layout.h and the window title); default: server cwd'},

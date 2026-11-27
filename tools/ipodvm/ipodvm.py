@@ -189,7 +189,7 @@ def main():
         return p
 
     p = named('launch', 'boot a RepriseOS CFW image with the complete feature-test configuration')
-    p.add_argument('--firmware', required=True, help='osos-cfw.bin under test')
+    p.add_argument('--firmware', required=True, help='reprise.bin under test')
     p.add_argument('--disk', required=True, help='test disk image (cloned, never modified)')
     p.add_argument('--layout', help='payload/native/layout.h (default: found from cwd)')
     p.add_argument('--title', help='window title (default: name · repo (branch) · session)')

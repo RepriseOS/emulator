@@ -9,7 +9,7 @@ QMP client; there is no interactive control shell.
 ```sh
 alias ipodvm="python3 $PWD/tools/ipodvm/ipodvm.py"    # from qemu-ipod-classic
 ipodvm disk --base /path/library.img --out /tmp/x/disk.img --themes build/x/themes
-ipodvm launch --firmware build/x/osos-cfw.bin --disk /tmp/x/disk.img
+ipodvm launch --firmware build/x/reprise.bin --disk /tmp/x/disk.img
 ipodvm goto "Settings/Theme"
 ipodvm screen
 ```

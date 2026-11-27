@@ -29,7 +29,7 @@ uv pip install -p .venv/bin/python --no-deps -r requirements.txt
 ```sh
 .venv/bin/python synthlib.py -n 20000 --audio track.mp3 \
     --out /tmp/lib20k --image /tmp/lib20k.img --base /path/to/test-disk.img
-ipodvm launch --firmware build/x/osos-cfw.bin --disk /tmp/lib20k.img
+ipodvm launch --firmware build/x/reprise.bin --disk /tmp/lib20k.img
 ```
 
 | Option | Meaning |

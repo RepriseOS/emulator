@@ -4,9 +4,9 @@
 #   tools/ipod_classic/run7g.sh [extra qemu args]
 #
 # Expects, under assets/ (kept out of git):
-#   classic7g/reprise-body.bin     }  reprise_split.py <osos-cfw.bin>
-#   classic7g/reprise-payload.bin  }      <cfw-loader.bin> assets/classic7g
-#   classic7g/sysinfo.bin          }  (both files are in the iPod's root)
+#   classic7g/reprise-body.bin     }  reprise_split.py <reprise.bin>
+#   classic7g/reprise-payload.bin  }      <loader.bin> assets/classic7g
+#   classic7g/sysinfo.bin          }  (both files are in /Reprise/Firmware)
 #   disk/E-2.0.5.img               mkdisk6g4k.py <out> Firmware-38.9.0.5 <fat32.img>
 #
 # DISK=<image> picks another disk, e.g. one with music from mkmusic.sh.
