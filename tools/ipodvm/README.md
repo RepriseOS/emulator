@@ -96,6 +96,12 @@ high-volume warning. A block needs the machine's hardware id at 0x84, DRAM
 size and base at 0xe0 and 0xe4 and the loader version at 0x11c (see
 `S5L8702_SYSINFO_*` in `include/hw/arm/ipod_classic/ipod_classic.h`).
 
+`launch --qemu-arg ARG` appends an argument to the QEMU command line; repeat
+it for each word, and write `--qemu-arg=-global` for a value that starts with a
+dash. A VM reports a Toshiba hard disk instead of the default flash with
+`--qemu-arg=-global --qemu-arg=ide-hd.rotation_rate=4200 --qemu-arg=-global
+"--qemu-arg=ide-hd.model=TOSHIBA MK1634GAL"`.
+
 `speed N` fast-forwards guest time on a running VM (QMP
 `qom-set /machine speed N`, 1–64, 1 = real time). It runs the timer block N
 times faster, and the firmware takes its kernel tick (timer B) and its

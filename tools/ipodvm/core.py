@@ -793,7 +793,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
            wait=True, boot_timeout=180, elf=None, profile=None, fns=None, trace=False,
            timeline=None, signpost=False, heap=None, symbols=None, cwd=None,
            power='adapter', persist=False, battery=None, record_audio=False,
-           sysinfo=None):
+           sysinfo=None, qemu_args=None):
     """Start a VM; with `wait`, return once the first screen is stable."""
     cwd = Path(cwd or Path.cwd())
     firmware = Path(firmware).expanduser().resolve()
@@ -864,7 +864,8 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
                '-qmp', f'unix:{run / "qmp.sock"},server=on,wait=off',
                '-gdb', f'unix:{run / "gdb.sock"},server=on,wait=off',
                '-no-reboot', '-no-shutdown',
-               '-display', 'none' if headless else 'sdl']
+               '-display', 'none' if headless else 'sdl',
+               *(qemu_args or [])]
     # A windowed VM plays through the host's output; SDL is the build's only
     # live backend. The codec boots at -32 dB, so 20 dB of make-up gain gives a
     # normal desk level. Headless VMs stay silent.
