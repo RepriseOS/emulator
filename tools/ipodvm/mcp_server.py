@@ -60,6 +60,10 @@ TOOLS = [
                            'the run\'s audio.wav; the result reports its path'},
           'battery': {'type': 'integer', 'minimum': 0, 'maximum': 1023,
                       'description': 'raw battery reading (default 844); see vm_battery'},
+          'drive': {'type': 'string', 'enum': ['hdd', 'flash'],
+                    'description': 'report a Toshiba hard disk or an iFlash adapter and '
+                    'answer at its speed: seek, spin-up, transfer rate (default: no '
+                    'rotation rate, host speed)'},
           'sysinfo': {'type': 'string', 'description': '0x120-byte SysInfo block the machine '
                       'hands the OS instead of its default (region flags are the word at 0x94)'},
           'elf': {'type': 'string', 'description': 'payload.elf matching firmware, for profiling'},
@@ -240,7 +244,7 @@ def call(name, a):
                            power=a.get('power', 'adapter'), persist=a.get('persist', False),
                            battery=a.get('battery'),
                            record_audio=a.get('record_audio', False),
-                           sysinfo=path('sysinfo'))
+                           sysinfo=path('sysinfo'), drive=a.get('drive'))
     if name == 'disk_prepare':
         return core.prepare_disk(a['base'], a['out'], a.get('themes'),
                                  not a.get('keep_themes', False))

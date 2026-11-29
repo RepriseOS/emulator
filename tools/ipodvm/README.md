@@ -114,11 +114,24 @@ high-volume warning. A block needs the machine's hardware id at 0x84, DRAM
 size and base at 0xe0 and 0xe4 and the loader version at 0x11c (see
 `S5L8702_SYSINFO_*` in `include/hw/arm/ipod_classic/ipod_classic.h`).
 
+`launch --drive hdd|flash` picks the drive the VM reports and how fast it
+answers. `hdd` reports a Toshiba MK1634GAL (4200 rpm) and models its seeks,
+rotation, read-ahead, transfer rate and the spin-up after STANDBY IMMEDIATE;
+`flash` reports an iFlash adapter (rotation rate 1) with a fixed cost per
+command and its transfer rates. Both cap transfers at the ATA mode the
+firmware sets (UDMA 4). Without `--drive` the disk reports no rotation rate and
+answers at host speed. `ATATRACE=1` logs every ATA register access to
+`qemu.log`, with the busy time of each command on `ATA TIME` lines. Each
+number of the model is a property of `s5l8702.ata` (listed in
+`hw/arm/ipod_classic/ipod_classic_ata.c`, the model is described in
+`ipod_classic_disk_timing.c`), e.g.
+`--qemu-arg=-global --qemu-arg=driver=s5l8702.ata,property=spinup-ms,value=3000`;
+the short `-global s5l8702.ata.spinup-ms=3000` form splits at the dot in the
+device name. Disk delays are guest time and follow `speed N`.
+
 `launch --qemu-arg ARG` appends an argument to the QEMU command line; repeat
 it for each word, and write `--qemu-arg=-global` for a value that starts with a
-dash. A VM reports a Toshiba hard disk instead of the default flash with
-`--qemu-arg=-global --qemu-arg=ide-hd.rotation_rate=4200 --qemu-arg=-global
-"--qemu-arg=ide-hd.model=TOSHIBA MK1634GAL"`.
+dash.
 
 `speed N` fast-forwards guest time on a running VM (QMP
 `qom-set /machine speed N`, 1–64, 1 = real time). It runs the timer block N
@@ -128,7 +141,7 @@ two-minute standby pass N times sooner. `wait --until asleep` runs at speed
 16 by default and restores the previous speed afterwards, also on a timeout
 or error, reaching standby in about 10 s; `--speed` overrides the factor and
 `run N --speed F` does the same for a fixed run. Device timers (wheel, LCD,
-I²C, SM1, I²S, ATA, audio) and the PMU's RTC keep real time, so set `speed 1`
+I²C, SM1, I²S, audio) and the PMU's RTC keep real time, so set `speed 1`
 before checking input, navigation or audio. The value survives a guest reset; `status`
 reports it.
 

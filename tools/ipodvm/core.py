@@ -69,6 +69,16 @@ STANDBY_WFI = range(0x22002e6c, 0x22002e78)
 # without the wall adapter; on the adapter it idles on the Charging screen.
 POWER = {'adapter': 'adapter', 'usb': 'usb', 'battery': None}
 
+# --drive: the drive the VM reports in IDENTIFY and how fast it answers (the
+# disk-profile property of s5l8702.ata, see ipod_classic_disk_timing.c). Without
+# it the disk reports no rotation rate and completes at host speed.
+DRIVES = {
+    'hdd': ['ide-hd.rotation_rate=4200', 'ide-hd.model=TOSHIBA MK1634GAL',
+            'driver=s5l8702.ata,property=disk-profile,value=hdd'],
+    'flash': ['ide-hd.rotation_rate=1', 'ide-hd.model=iFlash-Platform iPod Adapters',
+              'driver=s5l8702.ata,property=disk-profile,value=flash'],
+}
+
 # battery: the raw battery-sense reading the PMU's A/D converter returns
 # (PMUBATT at start-up, the machine's "battery" property while running).
 MAX_BATTERY, DEFAULT_BATTERY = 1023, 844
@@ -793,7 +803,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
            wait=True, boot_timeout=180, elf=None, profile=None, fns=None, trace=False,
            timeline=None, signpost=False, heap=None, symbols=None, cwd=None,
            power='adapter', persist=False, battery=None, record_audio=False,
-           sysinfo=None, qemu_args=None):
+           sysinfo=None, qemu_args=None, drive=None):
     """Start a VM; with `wait`, return once the first screen is stable."""
     cwd = Path(cwd or Path.cwd())
     firmware = Path(firmware).expanduser().resolve()
@@ -812,6 +822,8 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
         raise Failure('profiling payload functions needs the matching payload.elf')
     if power not in POWER:
         raise Failure(f'unknown power {power!r}; use {sorted(POWER)}')
+    if drive is not None and drive not in DRIVES:
+        raise Failure(f'unknown drive {drive!r}; use {sorted(DRIVES)}')
     if battery is not None and not 0 <= battery <= MAX_BATTERY:
         raise Failure(f'battery must be 0 to {MAX_BATTERY}, not {battery}')
     base, file_offset = parse_layout(layout)
@@ -869,6 +881,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
                '-chardev', f'socket,id=usbhost,path={run / "usb.sock"},server=on,wait=off',
                '-no-reboot', '-no-shutdown',
                '-display', 'none' if headless else 'sdl',
+               *[arg for value in DRIVES.get(drive, []) for arg in ('-global', value)],
                *(qemu_args or [])]
     # A windowed VM plays through the host's output; SDL is the build's only
     # live backend. The codec boots at -32 dB, so 20 dB of make-up gain gives a
@@ -916,6 +929,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
               'firmware': {'path': str(firmware), 'sha256': hashlib.sha256(image).hexdigest()},
               'disk': str(disk), 'layout': str(layout.resolve()), 'profile': profiling,
               'power': power, 'persist': persist, 'record_audio': record_audio,
+              'drive': drive,
               'battery': DEFAULT_BATTERY if battery is None else battery}
     (run / 'launch.json').write_text(json.dumps(record, indent=2) + '\n')
 
@@ -974,7 +988,7 @@ def status(name):
             'title': record.get('title', ''), 'firmware': record['firmware'],
             'profile': record.get('profile'), 'power': record.get('power', 'adapter'),
             'persist': record.get('persist', False), 'speed': record.get('speed', 1),
-            'hold': record.get('hold', False),
+            'hold': record.get('hold', False), 'drive': record.get('drive'),
             'audio': str(run / 'audio.wav') if record.get('record_audio') else None,
             'battery': record.get('battery', DEFAULT_BATTERY), 'run': str(run)}
 

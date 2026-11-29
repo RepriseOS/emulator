@@ -169,6 +169,8 @@ def show(command, data, args):
         print(f'  speed    {data["speed"]}x')
         print(f'  hold     {"on (locked)" if data.get("hold") else "off"}')
         print(f'  battery  {data["battery"]} raw')
+        if data.get('drive'):
+            print(f'  drive    {data["drive"]}')
     else:
         for key, value in data.items():
             if value is not None:
@@ -209,6 +211,9 @@ def main():
     p.add_argument('--sysinfo', metavar='FILE',
                    help='0x120-byte SysInfo block the machine hands the OS instead of its '
                         'default (region flags are the word at 0x94)')
+    p.add_argument('--drive', choices=sorted(core.DRIVES),
+                   help='report a Toshiba hard disk or an iFlash adapter and answer at its '
+                        'speed (default: no rotation rate, host speed)')
     p.add_argument('--qemu-arg', action='append', metavar='ARG',
                    help='extra QEMU argument, repeatable (use --qemu-arg=-global for '
                         'values that start with a dash)')
@@ -231,7 +236,8 @@ def main():
         a.name, a.firmware, a.disk, a.layout, a.title, a.headless, a.pause, not a.no_wait,
         a.boot_timeout, a.elf, a.profile, a.fn, a.trace, a.timeline, a.signpost, a.heap,
         a.symbols, power=a.power, persist=a.persist, battery=a.battery,
-        record_audio=a.record_audio, sysinfo=a.sysinfo, qemu_args=a.qemu_arg))
+        record_audio=a.record_audio, sysinfo=a.sysinfo, qemu_args=a.qemu_arg,
+        drive=a.drive))
 
     p = sub.add_parser('disk', help='clone a test disk and install theme packs')
     p.add_argument('--base', required=True, help='disk image to clone (never modified)')
