@@ -587,8 +587,9 @@ static void ipod_classic_instance_init(Object *obj)
         "Run the S5L8702 timer block 1 to 64 times faster than programmed, so "
         "the firmware's kernel tick and microsecond counter, and with them "
         "guest time, pass that much faster. Settable while running "
-        "(qom-set /machine speed 16). Device timers (wheel, LCD, I2C, audio, "
-        "ATA) and the PMU RTC keep real time, so use 1 for input and audio.");
+        "(qom-set /machine speed 16). Device timers (wheel, LCD, I2C, audio) "
+        "and the PMU RTC keep real time, so use 1 for input and audio. Disk "
+        "timing delays scale with it.");
 }
 
 static inline qemu_irq s5l8702_get_irq(IPodClassicMachineState *s, int n)
@@ -887,6 +888,8 @@ static void ipod_classic_machine_init(MachineState *machine)
      */
     dev = qdev_new(TYPE_IPOD_CLASSIC_ATA);
     nms->ata = IPOD_CLASSIC_ATA(dev);
+    /* Disk delays are guest time, so they follow the speed setting. */
+    nms->ata->timing.time_scale = &nms->timer->time_scale;
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, ATA_MEM_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,

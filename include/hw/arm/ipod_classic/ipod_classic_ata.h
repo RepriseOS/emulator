@@ -37,6 +37,8 @@
 #include "hw/sysbus.h"
 #include "hw/ide/internal.h"
 #include "qom/object.h"
+#include "qemu/timer.h"
+#include "hw/arm/ipod_classic/ipod_classic_disk_timing.h"
 
 #define TYPE_IPOD_CLASSIC_ATA "s5l8702.ata"
 OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicATAState, IPOD_CLASSIC_ATA)
@@ -166,6 +168,18 @@ struct IPodClassicATAState {
     BlockCompletionFunc *dma_cb;
     uint32_t dma_cur;
     uint32_t dma_left;
+
+    /*
+     * Disk timing. While a command is held the status reads BSY and the
+     * device interrupt waits in held_level until hold_timer fires.
+     */
+    IPodClassicDiskTiming timing;
+    QEMUTimer *hold_timer;
+    int64_t hold_until;
+    int64_t spinup_until;         /* end of a spin-up after ATA_SWRST */
+    int64_t owed;                 /* busy ns not yet waited, < 0 when ahead */
+    bool held;
+    bool held_level;
 };
 
 void ipod_classic_ata_init_drive(DeviceState *dev, DriveInfo *hd);

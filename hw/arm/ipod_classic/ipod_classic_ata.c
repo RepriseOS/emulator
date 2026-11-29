@@ -13,6 +13,7 @@
 
 #include "qemu/osdep.h"
 #include "qemu/log.h"
+#include "qapi/error.h"
 #include "qemu/timer.h"
 #include "hw/core/cpu.h"
 #include "target/arm/cpu.h"
@@ -77,11 +78,103 @@ static void ipod_classic_ata_set_irq(void *opaque, int n, int level)
 {
     IPodClassicATAState *s = opaque;
 
+    if (s->held) {
+        s->held_level = level;
+        return;
+    }
     s->intrq = level;
     if (level) {
         s->reg[S5L8702_ATA_IRQSTAT / 4] |= S5L8702_ATA_INTRQ_BIT;
     }
     ipod_classic_ata_update_irq(s);
+}
+
+static void ipod_classic_ata_release(void *opaque)
+{
+    IPodClassicATAState *s = opaque;
+
+    if (s->held) {
+        s->held = false;
+        ipod_classic_ata_set_irq(s, 0, s->held_level);
+    }
+}
+
+/*
+ * QEMU's main loop on macOS sleeps in whole milliseconds (g_poll, no ppoll),
+ * so a hold shorter than that ends up to a millisecond late. Busy time is
+ * kept as a balance: commands release at once while the balance is
+ * under MIN_HOLD_NS, a hold starts when it reaches it, and a late wake-up
+ * goes on the balance as time the next commands pay back. Over a transfer
+ * the guest waits the modelled total; single short commands jitter.
+ */
+#define MIN_HOLD_NS SCALE_MS
+#define MAX_PAYBACK_NS (20 * SCALE_MS)
+
+static void ipod_classic_ata_hold_expired(void *opaque)
+{
+    IPodClassicATAState *s = opaque;
+    int64_t late = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - s->hold_until;
+
+    if (late > 0) {
+        s->owed = MAX(s->owed - late, -MAX_PAYBACK_NS);
+    }
+    ipod_classic_ata_release(s);
+}
+
+/*
+ * A command for the disk-timing model. The device interrupt the IDE core
+ * raises while running it, at once for a non-data command or when the host
+ * I/O completes for a transfer, is held back and the status reads BSY until
+ * the drive would be done. The task file is decoded by the core, so the
+ * sector and count are read back after it has run.
+ */
+static void ipod_classic_ata_timed_command(IPodClassicATAState *s,
+                                           uint8_t cmd)
+{
+    IDEState *is = ide_bus_active_if(&s->bus);
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    uint8_t feature = is->feature;
+    uint8_t nsect = is->nsector;
+    bool ignored = is->status & (BUSY_STAT | DRQ_STAT);
+    /* A command written during a spin-up starts when the drive is ready. */
+    int64_t start = s->held ? MAX(now, s->hold_until) : now;
+    int64_t busy;
+
+    if (!s->held) {
+        s->held = true;
+        s->held_level = s->intrq;
+    }
+    ide_ioport_write(&s->bus, 7, cmd);
+
+    /*
+     * A command the core ignored (BSY or DRQ already set) or refused costs
+     * only the overhead: opcode 0.
+     */
+    if (is->status & ERR_STAT) {
+        ignored = true;
+    }
+    busy = ipod_classic_disk_timing_command(&s->timing, ignored ? 0 : cmd,
+                                            feature, nsect,
+                                            ide_get_sector(is), is->nsector,
+                                            is->nb_sectors, start);
+    if ((cmd == WIN_CHECKPOWERMODE1 || cmd == WIN_CHECKPOWERMODE2) &&
+        ipod_classic_disk_timing_in_standby(&s->timing, now)) {
+        is->nsector = 0x00;
+    }
+    if (ata_trace()) {
+        fprintf(stderr, "ATA TIME cmd=0x%02x lba=%" PRId64 " n=%u busy=%"
+                PRId64 "us%s\n", cmd, ide_get_sector(is), is->nsector,
+                busy / 1000, s->timing.standby ? " standby" : "");
+    }
+    s->owed += busy;
+    if (start > now || s->owed >= MIN_HOLD_NS) {
+        s->hold_until = start + MAX(s->owed, 0);
+        s->owed = 0;
+        timer_mod(s->hold_timer, s->hold_until);
+    } else {
+        timer_del(s->hold_timer);
+        ipod_classic_ata_release(s);
+    }
 }
 
 /*
@@ -377,7 +470,11 @@ static uint64_t ipod_classic_ata_read(void *opaque, hwaddr offset,
          * by both drivers; what matters is that the result is latched where
          * ATA_PIO_RDATA will find it.
          */
-        if (offset == S5L8702_ATA_PIO_DTR) {
+        if (s->held && (offset == S5L8702_ATA_PIO_CSD ||
+                        offset == S5L8702_ATA_PIO_DAD)) {
+            /* The drive is still seeking or transferring. */
+            s->rdata = BUSY_STAT;
+        } else if (offset == S5L8702_ATA_PIO_DTR) {
             s->rdata = ide_data_readw(&s->bus, 0);
         } else if (offset == S5L8702_ATA_PIO_DAD) {
             /* Alternate status: same value as the status register, no side
@@ -416,8 +513,29 @@ static void ipod_classic_ata_write(void *opaque, hwaddr offset,
     case S5L8702_ATA_SWRST:
         s->reg[offset / 4] = value;
         if (value & 1) {
+            int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+            int64_t spinup = ipod_classic_disk_timing_reset_drive(&s->timing,
+                                                                  now);
+
+            /* A second reset during a spin-up leaves it running. */
+            if (!spinup && now < s->spinup_until) {
+                spinup = s->spinup_until - now;
+            }
+
+            timer_del(s->hold_timer);
+            s->held = false;
             ide_bus_reset(&s->bus);
             s->rdata_valid = false;
+            if (spinup > 0) {
+                if (ata_trace()) {
+                    fprintf(stderr, "ATA TIME reset spin-up busy=%" PRId64
+                            "us\n", spinup / 1000);
+                }
+                s->held = true;
+                s->held_level = s->intrq;
+                s->hold_until = s->spinup_until = now + spinup;
+                timer_mod(s->hold_timer, s->hold_until);
+            }
         }
         break;
 
@@ -445,7 +563,11 @@ static void ipod_classic_ata_write(void *opaque, hwaddr offset,
     case S5L8702_ATA_PIO_DVR:
     case S5L8702_ATA_PIO_CSD:
         /* Port 7 is the command register; the IDE core executes on write. */
-        ide_ioport_write(&s->bus, ata_ioport(offset), value);
+        if (offset == S5L8702_ATA_PIO_CSD && s->timing.enabled) {
+            ipod_classic_ata_timed_command(s, value);
+        } else {
+            ide_ioport_write(&s->bus, ata_ioport(offset), value);
+        }
         break;
 
     case S5L8702_ATA_COMMAND:
@@ -501,11 +623,25 @@ static void ipod_classic_ata_reset(DeviceState *dev)
     s->dma_cb = NULL;
     s->dma_cur = 0;
     s->dma_left = 0;
+    timer_del(s->hold_timer);
+    s->held = false;
+    s->held_level = false;
+    s->owed = 0;
+    s->spinup_until = 0;
+    ipod_classic_disk_timing_reset(&s->timing);
 }
 
 static void ipod_classic_ata_realize(DeviceState *dev, Error **errp)
 {
+    ERRP_GUARD();
     IPodClassicATAState *s = IPOD_CLASSIC_ATA(dev);
+
+    ipod_classic_disk_timing_realize(&s->timing, errp);
+    if (*errp) {
+        return;
+    }
+    s->hold_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                 ipod_classic_ata_hold_expired, s);
 
     ide_bus_init_output_irq(&s->bus,
                             qemu_allocate_irq(ipod_classic_ata_set_irq, s, 0));
@@ -541,9 +677,35 @@ void ipod_classic_ata_init_drive(DeviceState *dev, DriveInfo *hd)
     }
 }
 
+#define TIMING_PROP(name, field) \
+    DEFINE_PROP_INT32(name, IPodClassicATAState, timing.override.field, -1)
+
+/*
+ * The disk-timing profile and its numbers, see ipod_classic_disk_timing.c.
+ * -1 keeps the profile's value.
+ */
+static Property ipod_classic_ata_properties[] = {
+    DEFINE_PROP_STRING("disk-profile", IPodClassicATAState,
+                       timing.profile_name),
+    TIMING_PROP("cmd-us", cmd_us),
+    TIMING_PROP("access-read-us", access_read_us),
+    TIMING_PROP("access-write-us", access_write_us),
+    TIMING_PROP("seek-t2t-us", seek_t2t_us),
+    TIMING_PROP("seek-full-us", seek_full_us),
+    TIMING_PROP("rpm", rpm),
+    TIMING_PROP("spinup-ms", spinup_ms),
+    TIMING_PROP("read-kbps", read_kbps),
+    TIMING_PROP("write-kbps", write_kbps),
+    TIMING_PROP("iface-kbps", iface_kbps),
+    TIMING_PROP("readahead-kb", readahead_kb),
+    DEFINE_PROP_END_OF_LIST(),
+};
+
 static void ipod_classic_ata_class_init(ObjectClass *klass, void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+
+    device_class_set_props(dc, ipod_classic_ata_properties);
 
     dc->desc = "S5L8702 ATA controller";
     dc->realize = ipod_classic_ata_realize;
