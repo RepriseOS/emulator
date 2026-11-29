@@ -170,12 +170,15 @@ struct IPodClassicPMUState {
 
     /* The chip's INT output, active low; see pmu_update_irq. */
     qemu_irq irq;
+    /* High while USB power is in: VBUS for the USB PHY and OTG core. */
+    qemu_irq vbus;
 };
 
 /*
  * Plug or unplug external power: MBCS1 (and OOCSTAT EXTON2 for USB) report
  * the new state from the next read on, and INT1 latches the matching
- * insert/remove events, plus INT2 EXTON2R/EXTON2F for USB.
+ * insert/remove events, plus INT2 EXTON2R/EXTON2F for USB. The "vbus" GPIO
+ * output is high while the power is USB.
  */
 void ipod_classic_pmu_set_power(IPodClassicPMUState *s, IPodClassicPMUPower power);
 

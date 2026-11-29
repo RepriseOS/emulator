@@ -40,6 +40,10 @@
 #include "qemu/error-report.h"
 #include "qemu/log.h"
 #include "semihosting/semihost.h"
+#include "chardev/char.h"
+#include "hw/qdev-properties-system.h"
+#include "hw/arm/ipod_classic/ipod_classic_usb_otg.h"
+#include "hw/arm/ipod_classic/ipod_classic_usb_phy.h"
 
 static MemoryRegion *allocate_ram(MemoryRegion *top, const char *name,
                                   uint32_t addr, uint32_t size)
@@ -353,6 +357,19 @@ static void ipod_classic_set_bootrom_path(Object *obj, const char *value,
     g_strlcpy(nms->bootrom_path, value, sizeof(nms->bootrom_path));
 }
 
+static char *ipod_classic_get_usb_host(Object *obj, Error **errp)
+{
+    return g_strdup(IPOD_CLASSIC_MACHINE(obj)->usb_host);
+}
+
+static void ipod_classic_set_usb_host(Object *obj, const char *value,
+                                      Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    g_strlcpy(nms->usb_host, value, sizeof(nms->usb_host));
+}
+
 static char *ipod_classic_get_sysinfo_path(Object *obj, Error **errp)
 {
     IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
@@ -517,6 +534,13 @@ static void ipod_classic_instance_init(Object *obj)
         "the OS instead of the synthesised 6G one. Firmware 2.0.x needs a "
         "hardware id of 0x00130300 or later");
 
+    object_property_add_str(obj, "usb-host", ipod_classic_get_usb_host,
+                            ipod_classic_set_usb_host);
+    object_property_set_description(obj, "usb-host",
+        "Id of a chardev that carries the USB host link: a program on the "
+        "other end plugs into the OTG core, enumerates it and moves data. "
+        "See ipod_classic_usb_otg.c for the protocol.");
+
     /*
      * Apple's retailOS is built against ARM's own C library with the
      * semihosting retarget left in: 131 "svc 0x123456" sites in the image,
@@ -572,6 +596,15 @@ static inline qemu_irq s5l8702_get_irq(IPodClassicMachineState *s, int n)
     return s->irq[n / S5L8702_VIC_SIZE][n % S5L8702_VIC_SIZE];
 }
 
+/* VBUS from the PMU feeds the OTG core and the PHY alike. */
+static void ipod_classic_set_vbus(void *opaque, int n, int level)
+{
+    IPodClassicMachineState *nms = opaque;
+
+    qemu_set_irq(qdev_get_gpio_in_named(nms->usb_otg, "vbus", 0), level);
+    qemu_set_irq(qdev_get_gpio_in_named(nms->usb_phy, "vbus", 0), level);
+}
+
 /*
  * Peripherals we know the address of but have not modelled. Registering them
  * keeps stray accesses out of the "unassigned memory" path and makes -d unimp
@@ -582,7 +615,7 @@ ipod_classic_unimplemented[] = {
     /* s5l8702.sha1 (0x38000000) is a real device now; see the machine init. */
     { "s5l8702.miu",      MIU_MEM_BASE,      0x100000 },
     /* DMAC0 and DMAC1 are real PL080s now; see the machine init. */
-    { "s5l8702.usb-otg",  USBOTG_MEM_BASE,   0x100000 },
+    /* s5l8702.usb-otg (0x38400000) is a real device now; see below. */
     /* s5l8702.sm1 (0x38500000) is a real (minimal) device now; see below. */
     { "s5l8702.usb-hc",   USB_HC_MEM_BASE,   0x100000 },
     { "s5l8702.usb-fc",   USB_FC_MEM_BASE,   0x100000 },
@@ -596,7 +629,7 @@ ipod_classic_unimplemented[] = {
     { "s5l8702.int",      INT_MEM_BASE,      0x100000 },
     { "s5l8702.ecc",      ECC_MEM_BASE,      0x100000 },
     /* The click wheel is a real device now; see the machine init. */
-    { "s5l8702.usb-phy",  USBPHYS_MEM_BASE,  0x100000 },
+    /* s5l8702.usb-phy (0x3C400000) is a real device now; see below. */
     { "s5l8702.wdt",      WDT_MEM_BASE,      0x100000 },
     /* s5l8702.i2s is a real device now; see the machine init. */
     { "s5l8702.spdif",    SPDIF_MEM_BASE,    0x100000 },
@@ -1026,6 +1059,34 @@ static void ipod_classic_machine_init(MachineState *machine)
     qdev_connect_gpio_out_named(DEVICE(nms->pmu), "irq", 0,
                                 ipod_classic_eic_pin(nms->eic,
                                                      S5L8702_EIC_GPIO_PMU));
+
+    /*
+     * The USB OTG core (VIC 19) and its PHY. VBUS reaches both from the PMU's
+     * USB power state; the usb-host chardev, when given, is the other end of
+     * the cable. See ipod_classic_usb_otg.c.
+     */
+    dev = qdev_new(TYPE_IPOD_CLASSIC_USB_OTG);
+    if (nms->usb_host[0]) {
+        Chardev *chr = qemu_chr_find(nms->usb_host);
+
+        if (!chr) {
+            error_report("usb-host: no chardev with id \"%s\"", nms->usb_host);
+            exit(1);
+        }
+        qdev_prop_set_chr(dev, "chardev", chr);
+    }
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, USBOTG_MEM_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
+                       s5l8702_get_irq(nms, S5L8702_USB_FUNC_IRQ));
+    nms->usb_otg = dev;
+    dev = qdev_new(TYPE_IPOD_CLASSIC_USB_PHY);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, USBPHYS_MEM_BASE);
+    nms->usb_phy = dev;
+    qdev_connect_gpio_out_named(DEVICE(nms->pmu), "vbus", 0,
+                                qemu_allocate_irq(ipod_classic_set_vbus,
+                                                  nms, 0));
 
     /*
      * The I2S transmitter at 0x3CA00000, the audio data path. It was

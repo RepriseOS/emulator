@@ -238,6 +238,8 @@ typedef struct {
     IPodClassicWheelState *wheel;
     IPodClassicEICState *eic;
     IPodClassicI2SState *i2s;
+    DeviceState *usb_otg;
+    DeviceState *usb_phy;
     Clock *sysclk;
     bool semihosting;
     /*
@@ -254,6 +256,8 @@ typedef struct {
      * 0x00130000 reboots it into "softupdt".
      */
     char sysinfo_path[1024];
+    /* Chardev id of the USB host link, empty for none. */
+    char usb_host[64];
 } IPodClassicMachineState;
 
 #endif

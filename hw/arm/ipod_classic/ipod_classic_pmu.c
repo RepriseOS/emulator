@@ -147,6 +147,7 @@ void ipod_classic_pmu_set_power(IPodClassicPMUState *s, IPodClassicPMUPower powe
     }
     s->power = power;
     pmu_update_irq(s);
+    qemu_set_irq(s->vbus, power == IPOD_CLASSIC_PMU_POWER_USB);
 }
 
 void ipod_classic_pmu_set_hold(IPodClassicPMUState *s, bool hold)
@@ -498,6 +499,7 @@ static void ipod_classic_pmu_reset(DeviceState *dev)
      */
     s->reg[PCF5063X_REG_OOCSHDWN] = PCF5063X_OOCSHDWN_COLDBOOT;
     pmu_update_irq(s);
+    qemu_set_irq(s->vbus, s->power == IPOD_CLASSIC_PMU_POWER_USB);
 }
 
 static void ipod_classic_pmu_init(Object *obj)
@@ -512,6 +514,7 @@ static void ipod_classic_pmu_init(Object *obj)
     s->hold = false;
     s->battery_raw = pmu_initial_battery();
     qdev_init_gpio_out_named(DEVICE(obj), &s->irq, "irq", 1);
+    qdev_init_gpio_out_named(DEVICE(obj), &s->vbus, "vbus", 1);
 }
 
 static const VMStateDescription vmstate_ipod_classic_pmu = {

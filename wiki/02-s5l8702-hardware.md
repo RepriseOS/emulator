@@ -174,10 +174,12 @@ an unmapped address is not a harmless zero, it is a *data abort*.
 | EIC / SYSALV | `0x39A00000` | `ipod_classic_eic.c` | `ALVCON` as a plain register (standby writes it and waits to read it back), and the seven `INTLEVEL`/`INTSTAT`/`INTEN`/`INTTYPE` groups driving VIC 0–3 and 31–33. **One pin has a source**: GPIO 4, which the wheel pulls low on a key press and which wakes the firmware from standby. `0x7b` (the PMU interrupt) has no source because the PMU model has no interrupt output. Pins without a source never set `INTSTAT` |
 | Generator | `0x3C100000` | `ipod_classic.c` | LCG seeded by the guest. Identity `INFERRED`, three-register contract verified, and **no enable bit** — gating "data ready" hangs the boot |
 | UART0 | `0x3CC00000` | `hw/char/exynos4210_uart.c` (stock) | IRQ 24 |
+| USB OTG | `0x38400000` | `ipod_classic_usb_otg.c` | DWC2 in device mode with buffer DMA, IRQ 19. VBUS from the PMU's USB power state; a chardev host link carries resets, SETUPs and IN/OUT tokens from a host program, enough for enumeration and USB mass storage (disk mode). `GHWCFG1..4` `ASSUMED` from Rockbox's config for this SoC and the S5L8720 values in `ipod_touch_2g.c` |
+| USB PHY | `0x3C400000` | `ipod_classic_usb_phy.c` | Plain registers; `+0x28` bit 0 follows VBUS (the firmware's cable test with `GOTGCTL.BSESVLD`) |
 | Bootrom parameter block | `0x2203FF00` | `ipod_classic.c` | The **three** fields the boot reads: hardware id (`19`, or the firmware reboots to `"softupdt"`), DRAM base and size. The other eight are left at zero on purpose |
 | ARM semihosting | — | `ipod_classic.c` | On by default. **It is how the retailOS prints its panics** |
 
-**What is not there**: audio (I²S and CS42L55), USB (OTG, host, function and PHY), NAND
+**What is not there**: audio (I²S and CS42L55), the leftover USB host and function blocks, NAND
 (FMC/ECC), CE-ATA over SDCI, the CalmADM2E DSP, the RTC, the ADC, the SPI and its NOR,
 the SoC's own AES engine and SHA-1, and the bootrom.
 
