@@ -90,6 +90,24 @@ TOOLS = [
          'idles on the Charging screen; usb or battery leave it and allow standby.',
          {'name': NAME, 'power': {'type': 'string', 'enum': ['adapter', 'usb', 'battery']}},
          ['power']),
+    tool('vm_usb', 'USB cable on a running VM. plug: VBUS on, then a host resets and '
+         'enumerates the iPod and, unless mount is false, mounts it as macOS does (INQUIRY, '
+         'TEST UNIT READY until the iPod hands over the volume, READ CAPACITY, reads), '
+         'which brings up the Connected screen (disk mode). charge_only plugs into a '
+         'charger: VBUS alone. eject sends a Finder eject (OK to Disconnect, then the '
+         'library reloads). unplug pulls the cable. read returns blocks of the data '
+         'partition (4096-byte blocks, hex of the first 512 bytes unless out is set); '
+         'write puts a file at a block.',
+         {'name': NAME,
+          'action': {'type': 'string',
+                     'enum': ['plug', 'unplug', 'eject', 'status', 'read', 'write']},
+          'mount': {'type': 'boolean', 'description': 'plug: default true'},
+          'charge_only': {'type': 'boolean', 'description': 'plug: VBUS only'},
+          'lba': {'type': 'integer', 'minimum': 0},
+          'count': {'type': 'integer', 'minimum': 1, 'description': 'read: default 1'},
+          'out': {'type': 'string', 'description': 'read: write the blocks to this file'},
+          'file': {'type': 'string', 'description': 'write: file to write at lba'}},
+         ['action']),
     tool('vm_hold', 'Move the Hold switch on a running VM, as a PMU hold event: the '
          'firmware re-reads the switch at once. true locks (wheel and button input is '
          'dropped), false unlocks. VMs start unlocked.',
@@ -232,6 +250,19 @@ def call(name, a):
         return core.status(vm)
     if name == 'vm_power':
         return core.set_power(vm, a['power'])
+    if name == 'vm_usb':
+        action = a['action']
+        if action == 'plug':
+            return core.usb_plug(vm, a.get('mount', True), a.get('charge_only', False))
+        if action == 'unplug':
+            return core.usb_unplug(vm)
+        if action == 'eject':
+            return core.usb_eject(vm)
+        if action == 'status':
+            return core.usb_status(vm)
+        if action == 'read':
+            return core.usb_read(vm, a['lba'], a.get('count', 1), a.get('out'))
+        return core.usb_write(vm, a['lba'], a['file'])
     if name == 'vm_hold':
         return core.set_hold(vm, a['hold'])
     if name == 'vm_battery':

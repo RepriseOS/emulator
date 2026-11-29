@@ -72,6 +72,24 @@ on USB or battery it enters standby after about two minutes idle.
 reacts at once: unplugging the adapter leaves the Charging screen, and
 plugging in wakes it from standby. `status` reports the current value.
 
+`usb plug|unplug|eject|status|read|write` is a USB cable to a computer. `usb
+plug` turns VBUS on, then a host on the run's `usb.sock` resets and enumerates
+the iPod and mounts it the way macOS does (INQUIRY, TEST UNIT READY until the
+iPod hands over its volume, READ CAPACITY, PREVENT MEDIUM REMOVAL, a read of
+block 0). That starts disk mode: playback stops and the Connected screen comes
+up. `--no-mount` stops after SET_CONFIGURATION, `--charge-only` is VBUS alone,
+same as `power usb`: the firmware brings up its USB controller and waits for a
+host that never resets the bus. `usb eject` sends a Finder eject (SYNCHRONIZE
+CACHE, ALLOW MEDIUM REMOVAL, START STOP UNIT with LoEj), and the iPod shows OK
+to Disconnect while it reloads the library. `usb unplug` pulls the cable and
+restores the power from before the plug (battery when the VM started on USB
+power). `usb read LBA [COUNT] [--out FILE]` and `usb write LBA FILE` (relative
+paths from the current directory) move 4096-byte blocks of the data partition,
+which is all the iPod exposes over USB (block 0 is the FAT boot sector). While
+mounted the host polls TEST UNIT READY every 2 s like macOS. The host runs as
+a small daemon per VM (`usbhost.py`, log in the run's `usbhost.log`); the OTG
+model and its protocol are in `hw/arm/ipod_classic/ipod_classic_usb_otg.c`.
+
 `hold on|off` moves the Hold switch on a running VM (QMP
 `qom-set /machine hold true|false`). VMs start unlocked. The PMU raises its
 hold interrupt, so the firmware re-reads the switch at once. While locked the
@@ -270,7 +288,7 @@ claude mcp add ipodvm -- python3 /path/to/qemu-ipod-classic/tools/ipodvm/mcp_ser
 
 Tools: `disk_prepare`, `vm_launch` (`repo` names the firmware repository;
 relative paths resolve against it),
-`vm_list`, `vm_status`, `vm_power`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
+`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
 `press`, `select`, `menu`, `screenshot`, `wait`, `profile_keys`,
 `profile_dump`, `profile_control`, `hmp`, and the debugging tools `mem_read`,
 `mem_write`, `debug_break`, `debug_step` and `reg_write`. Results are JSON text; pass

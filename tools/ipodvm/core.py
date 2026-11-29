@@ -823,6 +823,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
     if run.exists():
         if vm_pid(run):
             raise Failure(f'{name} is already running; quit it first')
+        stop_usb_host(run)
         shutil.rmtree(run)
     run.mkdir(parents=True)
 
@@ -855,6 +856,8 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
     # e.g. one with the EU region flags set. The run's copy keeps the option
     # free of commas.
     machine = 'iPod-Classic' + (f',sysinfo={run / "sysinfo.bin"}' if sysinfo else '')
+    # The far end of the USB cable: usbhost.py connects here on `usb plug`.
+    machine += ',usb-host=usbhost'
     command = [str(QEMU), '-name', title.replace(',', ',,'), '-M', machine,
                '-kernel', str(run / 'body.bin'),
                '-device', f'loader,file={run / "payload.bin"},addr={base:#010x},force-raw=on',
@@ -863,6 +866,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
                '-serial', 'null', '-monitor', 'none',
                '-qmp', f'unix:{run / "qmp.sock"},server=on,wait=off',
                '-gdb', f'unix:{run / "gdb.sock"},server=on,wait=off',
+               '-chardev', f'socket,id=usbhost,path={run / "usb.sock"},server=on,wait=off',
                '-no-reboot', '-no-shutdown',
                '-display', 'none' if headless else 'sdl',
                *(qemu_args or [])]
@@ -1003,6 +1007,138 @@ def set_hold(name, on):
     return {'name': name, 'hold': current, 'previous': previous}
 
 
+# ---- USB cable ----------------------------------------------------------------
+
+def usb_host_pid(run):
+    try:
+        pid = int((run / 'usbhost.pid').read_text())
+    except (FileNotFoundError, ValueError):
+        return None
+    return pid if pid_alive(pid) else None
+
+
+def stop_usb_host(run):
+    """End a run's USB host daemon, if one is left."""
+    pid = usb_host_pid(run)
+    if pid:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, 15)
+
+
+def _usb_call(run, request, timeout=600.0):
+    import usbhost
+    try:
+        return usbhost.call(run, request, timeout)
+    except usbhost.USBError as error:
+        raise Failure(f'usb: {error}')
+    except (FileNotFoundError, ConnectionRefusedError):
+        raise Failure(f'{run.name}: no USB cable plugged in (usb plug first)')
+    except socket.timeout:
+        raise Failure(f'usb: no answer from the USB host in {timeout:.0f} s')
+
+
+def usb_plug(name, mount=True, charge_only=False):
+    """Plug a USB cable into a running VM.
+
+    VBUS goes on, then a host attaches, resets and enumerates the iPod and,
+    with `mount`, sends what a Mac sends on mount, which starts disk mode.
+    `charge_only` is a cable to a charger: VBUS alone.
+    """
+    run = run_dir(name)
+    if usb_host_pid(run):
+        raise Failure(f'{name}: a USB cable is already plugged in')
+    record = json.loads((run / 'launch.json').read_text())
+    with QMP(run) as qmp:
+        previous = qmp.execute('qom-get', {'path': '/machine', 'property': 'power'})
+    if previous != 'usb':
+        record['power_before_usb'] = previous
+        (run / 'launch.json').write_text(json.dumps(record, indent=2) + '\n')
+    if charge_only:
+        result = set_power(name, 'usb')
+        return {'name': name, 'cable': 'charger', 'power': result['power']}
+    if not (run / 'usb.sock').exists():
+        raise Failure(f'{name}: launched without a USB host link; relaunch it')
+    (run / 'usbhost.sock').unlink(missing_ok=True)
+    with (run / 'usbhost.log').open('a') as output:
+        subprocess.Popen([sys.executable, str(TOOL / 'usbhost.py'), 'serve', str(run)],
+                         stdout=output, stderr=subprocess.STDOUT,
+                         stdin=subprocess.DEVNULL, start_new_session=True)
+    for _ in range(50):
+        if (run / 'usbhost.sock').exists():
+            break
+        time.sleep(0.1)
+    else:
+        raise Failure(f'{name}: the USB host did not start; see {run / "usbhost.log"}')
+    set_power(name, 'usb')
+    try:
+        reply = _usb_call(run, {'cmd': 'plug', 'mount': mount})
+    except Failure:
+        with contextlib.suppress(Failure):
+            usb_unplug(name)
+        stop_usb_host(run)
+        raise
+    return {'name': name, 'cable': 'computer', **reply}
+
+
+def usb_unplug(name):
+    """Pull the USB cable: the host leaves, then VBUS goes off."""
+    run = run_dir(name)
+    reply = {}
+    if usb_host_pid(run):
+        reply = _usb_call(run, {'cmd': 'unplug'})
+        for _ in range(50):
+            if not usb_host_pid(run):
+                break
+            time.sleep(0.1)
+    record = json.loads((run / 'launch.json').read_text())
+    with QMP(run) as qmp:
+        current = qmp.execute('qom-get', {'path': '/machine', 'property': 'power'})
+    if current != 'usb':
+        return {'name': name, 'power': current, 'state': reply.get('state', 'detached')}
+    power = record.pop('power_before_usb', 'battery')
+    (run / 'launch.json').write_text(json.dumps(record, indent=2) + '\n')
+    result = set_power(name, power)
+    return {'name': name, 'power': result['power'], 'previous': result['previous'],
+            'state': reply.get('state', 'detached')}
+
+
+def usb_status(name):
+    run = run_dir(name)
+    if not usb_host_pid(run):
+        with QMP(run) as qmp:
+            power = qmp.execute('qom-get', {'path': '/machine', 'property': 'power'})
+        return {'name': name, 'cable': 'charger' if power == 'usb' else None,
+                'state': 'detached'}
+    return {'name': name, 'cable': 'computer', **_usb_call(run, {'cmd': 'status'})}
+
+
+def usb_eject(name):
+    """Eject the volume as the Finder does; the iPod leaves disk mode."""
+    run = run_dir(name)
+    return {'name': name, **_usb_call(run, {'cmd': 'eject'})}
+
+
+def usb_read(name, lba, count=1, out=None):
+    """Read `count` blocks over USB mass storage, to `out` or as hex."""
+    import base64
+    run = run_dir(name)
+    data = base64.b64decode(_usb_call(run, {'cmd': 'read', 'lba': lba, 'count': count})['data'])
+    if out:
+        Path(out).write_bytes(data)
+        return {'name': name, 'lba': lba, 'bytes': len(data), 'out': str(out)}
+    return {'name': name, 'lba': lba, 'bytes': len(data), 'hex': data[:512].hex()}
+
+
+def usb_write(name, lba, source):
+    """Write a file's bytes at block `lba` over USB mass storage."""
+    import base64
+    run = run_dir(name)
+    data = Path(source).read_bytes()
+    reply = _usb_call(run, {'cmd': 'write', 'lba': lba,
+                            'data': base64.b64encode(data).decode()})
+    return {'name': name, 'lba': lba, **reply}
+
+
 def set_battery(name, raw):
     """Set the raw battery reading (0-1023) on a running VM."""
     if not 0 <= raw <= MAX_BATTERY:
@@ -1066,6 +1202,7 @@ def list_vms():
 
 def quit_vm(name):
     run = run_dir(name)
+    stop_usb_host(run)
     pid = vm_pid(run)
     if pid is None:
         return {'name': name, 'state': 'not running'}
@@ -1128,6 +1265,7 @@ def prune(days=7.0, names=None, dry_run=False):
         removed.append({'name': run.name, 'allocated': allocated, 'private': private})
         freed += private
         if not dry_run:
+            stop_usb_host(run)
             shutil.rmtree(run)
     return {'removed': removed, 'running_kept': kept, 'private_bytes': freed,
             'dry_run': dry_run}

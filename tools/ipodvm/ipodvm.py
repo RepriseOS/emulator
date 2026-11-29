@@ -299,6 +299,34 @@ def main():
     p = named('power', 'plug in or unplug external power on the running VM')
     p.add_argument('power', choices=sorted(core.POWER))
     p.set_defaults(func=lambda a: core.set_power(a.name, a.power))
+    text = 'plug or pull a USB cable, eject, or move blocks over USB'
+    p = sub.add_parser('usb', help=text, description=text)
+    usb = p.add_subparsers(dest='usb_command', required=True)
+    q = usb.add_parser('plug', help='plug into a computer: enumerate and mount '
+                       '(disk mode), or --charge-only')
+    q.add_argument('--no-mount', action='store_true',
+                   help='enumerate and configure, send no SCSI commands')
+    q.add_argument('--charge-only', action='store_true', help='VBUS only, as from a charger')
+    q.set_defaults(func=lambda a: core.usb_plug(a.name, not a.no_mount, a.charge_only))
+    usb.add_parser('unplug', help='pull the cable').set_defaults(
+        func=lambda a: core.usb_unplug(a.name))
+    usb.add_parser('eject', help='eject as the Finder does').set_defaults(
+        func=lambda a: core.usb_eject(a.name))
+    usb.add_parser('status', help='cable, bus and mount state').set_defaults(
+        func=lambda a: core.usb_status(a.name))
+    q = usb.add_parser('read', help='read blocks over USB mass storage')
+    q.add_argument('lba', type=lambda v: int(v, 0))
+    q.add_argument('count', nargs='?', type=int, default=1)
+    q.add_argument('--out', help='write the blocks to this file')
+    q.set_defaults(func=lambda a: core.usb_read(a.name, a.lba, a.count, a.out))
+    q = usb.add_parser('write', help='write a file at a block over USB mass storage')
+    q.add_argument('lba', type=lambda v: int(v, 0))
+    q.add_argument('file')
+    q.set_defaults(func=lambda a: core.usb_write(a.name, a.lba, a.file))
+    for q in usb.choices.values():
+        q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
+        q.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
+                       help='print results as JSON')
     p = named('hold', 'move the Hold switch on the running VM (on = locked)')
     p.add_argument('position', choices=['on', 'off'])
     p.set_defaults(func=lambda a: core.set_hold(a.name, a.position == 'on'))
