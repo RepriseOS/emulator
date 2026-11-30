@@ -38,6 +38,8 @@
  * Delays, read-ahead and the standby timer run on guest time, which passes
  * N times faster at the machine's speed N, so a guest at speed 8 measures the
  * same disk as at speed 1.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"
@@ -181,6 +183,7 @@ void ipod_classic_disk_timing_reset(IPodClassicDiskTiming *t)
 /*
  * SET FEATURES subcommand 03h, by the mode in the sector count. The drive
  * keeps a PIO mode and a DMA mode; Apple's driver sets UDMA 4 and PIO 4.
+ * Mode encoding and rates from ATA/ATAPI-7 (T13/1532D), SET FEATURES.
  */
 static void set_xfer_mode(IPodClassicDiskTiming *t, uint8_t mode)
 {
@@ -208,7 +211,11 @@ static void set_xfer_mode(IPodClassicDiskTiming *t, uint8_t mode)
     }
 }
 
-/* The STANDBY / SET IDLE count, in nanoseconds. 0 turns the timer off. */
+/*
+ * The STANDBY / SET IDLE count, in nanoseconds. 0 turns the timer off.
+ * Encoding from ATA/ATAPI-7 (T13/1532D), the standby timer periods; 253
+ * (vendor specific, 8 to 12 hours) and 254 (reserved) count as 8 hours.
+ */
 static int64_t standby_count_ns(uint8_t count)
 {
     int64_t s;

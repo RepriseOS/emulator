@@ -11,6 +11,13 @@
  * S5L8702 has three registers the S5L8900 does not -- SWRCON, RSTSR and
  * PLLMOD2 -- and Apple's retailOS writes all three. The borrowed model called
  * hw_error() on them, which aborts the whole QEMU process.
+ *
+ * Register map and encodings based on Rockbox's firmware/export/s5l87xx.h by
+ * Marcoen Hirschberg and Bart van Adrichem; oscillator and PLL rates based on
+ * firmware/target/arm/s5l8702/clocking-s5l8702.{c,h} by Cástor Muñoz; both
+ * GPL-2.0-or-later.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_CLK_H
@@ -64,7 +71,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicClkState, IPOD_CLASSIC_CLK)
 /*
  * CG16_SYS, the low half of CLKCON0, makes FClk: a source (oscillator or one
  * of the PLLs) and two dividers. CLKCON1's CDIV divides FClk down to the ARM
- * core clock. Encodings from Rockbox, s5l87xx.h and clocking-s5l8702.c.
+ * core clock. Encodings from Rockbox, s5l87xx.h and clocking-s5l8702.{c,h}.
  */
 #define S5L8702_CG16_DISABLE      (1u << 15)
 #define S5L8702_CG16_SEL(v)       (((v) >> 12) & 0x3)   /* 0: OSC0, n: PLLn-1 */

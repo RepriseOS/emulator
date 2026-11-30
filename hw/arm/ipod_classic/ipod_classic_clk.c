@@ -7,6 +7,8 @@
  *
  * See include/hw/arm/ipod_classic/ipod_classic_clk.h for where the register
  * map comes from.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"
@@ -64,7 +66,8 @@ static uint32_t ipod_classic_clk_read_word(IPodClassicClkState *s,
  * The ARM core clock. Apple's retailOS steps it between 216 MHz while it works
  * and 18 MHz (CDIV 12) about ten seconds after the last input; in standby it
  * gates CG16_SYS altogether, with the CPU halted in WFI, and the last rate
- * stands.
+ * stands. Based on cg16_get_freq() and soc_get_system_divs() in Rockbox's
+ * clocking-s5l8702.c.
  */
 static uint32_t ipod_classic_clk_cpu_hz(IPodClassicClkState *s)
 {

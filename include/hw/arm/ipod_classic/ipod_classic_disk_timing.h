@@ -3,6 +3,8 @@
  * adapter takes to answer each ATA command.
  *
  * See hw/arm/ipod_classic/ipod_classic_disk_timing.c.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_DISK_TIMING_H
