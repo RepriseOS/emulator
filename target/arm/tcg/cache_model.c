@@ -264,11 +264,12 @@ static void maint_line(CPUARMState *env, uint32_t *tag, bool clean,
 }
 
 /*
- * ARM926EJ-S CP15 c7, from its TRM: CRm 5 is the I-cache, 6 the D-cache, 7
- * both, 10 cleans the D-cache, 14 cleans and invalidates it; opc2 0 is the
- * whole cache, 1 a line by address, 2 a line by set (bits 11:5) and way
- * (bits 31:30); CRm 10 opc2 4 drains the write buffer. Invalidating drops
- * lines, cleaning costs a write-back for each dirty one.
+ * ARM926EJ-S CP15 c7, from its Technical Reference Manual (ARM DDI 0198):
+ * CRm 5 is the I-cache, 6 the D-cache, 7 both, 10 cleans the D-cache, 14
+ * cleans and invalidates it; opc2 0 is the whole cache, 1 a line by address,
+ * 2 a line by set (bits 11:5) and way (bits 31:30); CRm 10 opc2 4 drains the
+ * write buffer. Invalidating drops lines, cleaning costs a write-back for
+ * each dirty one.
  */
 void arm_cache_model_maint(CPUARMState *env, int crm, int opc2, uint32_t value)
 {
