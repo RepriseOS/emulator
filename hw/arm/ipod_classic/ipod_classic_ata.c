@@ -531,8 +531,12 @@ static void ipod_classic_ata_write(void *opaque, hwaddr offset,
                     fprintf(stderr, "ATA TIME reset spin-up busy=%" PRId64
                             "us\n", spinup / 1000);
                 }
+                /*
+                 * The IDE core's reset leaves INTRQ as it was; a drive
+                 * coming out of reset raises no interrupt.
+                 */
                 s->held = true;
-                s->held_level = s->intrq;
+                s->held_level = false;
                 s->hold_until = s->spinup_until = now + spinup;
                 timer_mod(s->hold_timer, s->hold_until);
             }
@@ -553,6 +557,22 @@ static void ipod_classic_ata_write(void *opaque, hwaddr offset,
         ide_data_writew(&s->bus, 0, value);
         break;
     case S5L8702_ATA_PIO_DAD:
+        /*
+         * SRST ends a held command and drops its interrupt. When the reset
+         * runs, the IDE core raises an interrupt for it unless nIEN is set;
+         * during a spin-up that one is held until the drive is ready.
+         */
+        if (s->held && (value & IDE_CTRL_RESET)) {
+            s->intrq = false;
+            if (qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < s->spinup_until) {
+                s->held_level = false;
+                s->hold_until = s->spinup_until;
+                timer_mod(s->hold_timer, s->hold_until);
+            } else {
+                timer_del(s->hold_timer);
+                s->held = false;
+            }
+        }
         ide_ctrl_write(&s->bus, 0, value);
         break;
     case S5L8702_ATA_PIO_FED:
