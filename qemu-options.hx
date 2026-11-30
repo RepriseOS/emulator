@@ -4677,9 +4677,10 @@ SRST
     ``shift`` is ``auto``. Note: The sync algorithm will work for those
     shift values for which the guest clock runs ahead of the host clock.
     Typically this happens when the shift value is high (how high
-    depends on the host machine). A guest more than 100 ms behind
-    writes off the rest, and an idle guest's clock catches up with the
-    host clock. The default if icount is enabled is ``align=off``.
+    depends on the host machine). With ``mips=N``, a guest more than
+    100 ms behind writes off the rest, and an idle guest's clock catches
+    up with the host clock until its next timer. The default if icount
+    is enabled is ``align=off``.
 
     When the ``rr`` option is specified deterministic record/replay is
     enabled. The ``rrfile=`` option must also be provided to

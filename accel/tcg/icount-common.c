@@ -301,17 +301,17 @@ int64_t icount_round(int64_t count)
 }
 
 /*
- * With align=on, how far QEMU_CLOCK_VIRTUAL is behind realtime at clock, up to
- * ICOUNT_ALIGN_MAX_LATE (cpu_exec writes off the rest). An idle guest
- * catches up by this much when it warps, which brings the host time spent
- * between guest instructions to the guest's clock. Called with
- * vm_clock_seqlock held for writing.
+ * With mips=N and align=on, how far QEMU_CLOCK_VIRTUAL is behind realtime at
+ * clock, up to ICOUNT_ALIGN_MAX_LATE (cpu_exec writes off the rest). An idle
+ * guest catches up by this much when it warps, up to its next timer, which
+ * brings the host time spent between guest instructions to the guest's
+ * clock. Called with vm_clock_seqlock held for writing.
  */
 static int64_t icount_align_lag_locked(int64_t clock)
 {
     int64_t now;
 
-    if (!icount_align_option) {
+    if (!icount_align_option || !icount_mips) {
         return 0;
     }
     now = timers_state.qemu_icount_bias + icount_to_ns(timers_state.qemu_icount);
@@ -323,6 +323,7 @@ static void icount_warp_rt(void)
 {
     unsigned seq;
     int64_t warp_start;
+    int64_t next_timer = -1;
 
     /*
      * The icount_warp_timer is rescheduled soon after vm_clock_warp_start
@@ -337,12 +338,18 @@ static void icount_warp_rt(void)
         return;
     }
 
+    /* The align catch-up stops at the next timer, so none fires late. */
+    if (icount_align_option && icount_mips) {
+        next_timer = qemu_clock_deadline_ns_all(QEMU_CLOCK_VIRTUAL,
+                                                ~QEMU_TIMER_ATTR_EXTERNAL);
+    }
+
     seqlock_write_lock(&timers_state.vm_clock_seqlock,
                        &timers_state.vm_clock_lock);
     if (runstate_is_running()) {
         int64_t clock = REPLAY_CLOCK_LOCKED(REPLAY_CLOCK_VIRTUAL_RT,
                                             cpu_get_clock_locked());
-        int64_t warp_delta;
+        int64_t warp_delta, lag;
 
         warp_delta = clock - timers_state.vm_clock_warp_start;
         if (icount_enabled() == 2) {
@@ -359,7 +366,11 @@ static void icount_warp_rt(void)
             }
             warp_delta = MIN(warp_delta, delta);
         }
-        warp_delta = MAX(warp_delta, icount_align_lag_locked(clock));
+        lag = icount_align_lag_locked(clock);
+        if (next_timer >= 0) {
+            lag = MIN(lag, next_timer);
+        }
+        warp_delta = MAX(warp_delta, lag);
         qatomic_set_i64(&timers_state.qemu_icount_bias,
                         timers_state.qemu_icount_bias + warp_delta);
     }

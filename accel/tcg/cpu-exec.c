@@ -127,7 +127,8 @@ static void init_delay_params(SyncClocks *sc, CPUState *cpu)
     sc->realtime_clock = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL_RT) -
                          qatomic_read_i64(&timers_state.icount_align_slip);
     sc->diff_clk = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - sc->realtime_clock;
-    if (sc->diff_clk < -ICOUNT_ALIGN_MAX_LATE) {
+    if (icount_get_configured_mips() &&
+        sc->diff_clk < -ICOUNT_ALIGN_MAX_LATE) {
         int64_t excess = -sc->diff_clk - ICOUNT_ALIGN_MAX_LATE;
 
         qatomic_set_i64(&timers_state.icount_align_slip,
