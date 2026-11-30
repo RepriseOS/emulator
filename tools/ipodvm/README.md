@@ -129,6 +129,22 @@ number of the model is a property of `s5l8702.ata` (listed in
 the short `-global s5l8702.ata.spinup-ms=3000` form splits at the dot in the
 device name. Disk delays are guest time and follow `speed N`.
 
+`launch --cpu ipod` runs guest code as fast as an iPod Classic. The CPU
+retires 209 million instructions a second at 216 MHz (QEMU
+`-icount mips=209,align=on`) and follows the clock the firmware sets: 216 MHz
+while it works, 18 MHz about ten seconds after the last input. A model of the
+ARM926's caches and write buffer adds what cache misses, stores to SDRAM, taken
+branches, loads and LDM/STM cost (`target/arm/tcg/cache_model.c`). Against an
+iPod running a CPU benchmark (alu loop, memcpy, pointer chase, framebuffer
+fill, text) each test lands within 5% of the device. `--cpu-mips N` sets
+another rate. The firmware's timers and the disk run on the same clock. When
+the host falls behind, the guest keeps at most 100 ms of it to catch up and
+`status` shows the time written off. `speed N` speeds the CPU up with the timers.
+The model's costs are machine properties (`cache-read-miss`,
+`cache-write-drain` and the other `cache-*`; `qom-set /machine
+cache-read-miss 40` while running). Audio decoding runs on the host
+and the LCD takes no time, so neither costs the guest CPU time.
+
 `launch --qemu-arg ARG` appends an argument to the QEMU command line; repeat
 it for each word, and write `--qemu-arg=-global` for a value that starts with a
 dash.
@@ -394,7 +410,8 @@ models, audio HLE). Any other template works via `--template`.
 
 TCG is not cycle-accurate. Instruction counts are instructions retired by
 the emulated CPU, not ARM926 cycles: they ignore caches, memory wait states
-and per-instruction cost. Guest timers follow host time, so timer-driven work
+and per-instruction cost (`launch --cpu ipod` models those for guest time,
+not for the profiler's counts). Guest timers follow host time, so timer-driven work
 and interrupts (which count towards whichever call is open) vary slightly
 between runs. Host times measure emulation speed. Use instruction counts to
 compare two versions of the same code under the same input; measure absolute

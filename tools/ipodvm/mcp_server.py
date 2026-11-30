@@ -64,6 +64,11 @@ TOOLS = [
                     'description': 'report a Toshiba hard disk or an iFlash adapter and '
                     'answer at its speed: seek, spin-up, transfer rate (default: no '
                     'rotation rate, host speed)'},
+          'cpu': {'type': 'string', 'enum': list(core.CPU),
+                  'description': 'ipod: run guest code as fast as an iPod Classic, with '
+                  'its clock changes and caches modelled (default: host speed)'},
+          'cpu_mips': {'type': 'integer', 'minimum': 1, 'maximum': 1000000,
+                       'description': 'pace guest code at N million instructions per second'},
           'sysinfo': {'type': 'string', 'description': '0x120-byte SysInfo block the machine '
                       'hands the OS instead of its default (region flags are the word at 0x94)'},
           'elf': {'type': 'string', 'description': 'payload.elf matching firmware, for profiling'},
@@ -244,7 +249,8 @@ def call(name, a):
                            power=a.get('power', 'adapter'), persist=a.get('persist', False),
                            battery=a.get('battery'),
                            record_audio=a.get('record_audio', False),
-                           sysinfo=path('sysinfo'), drive=a.get('drive'))
+                           sysinfo=path('sysinfo'), drive=a.get('drive'),
+                           cpu=a.get('cpu'), cpu_mips=a.get('cpu_mips'))
     if name == 'disk_prepare':
         return core.prepare_disk(a['base'], a['out'], a.get('themes'),
                                  not a.get('keep_themes', False))

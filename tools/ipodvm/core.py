@@ -79,6 +79,15 @@ DRIVES = {
               'driver=s5l8702.ata,property=disk-profile,value=flash'],
 }
 
+# --cpu ipod: run guest code as fast as an iPod Classic does (QEMU -icount
+# mips=N,align=on): N million instructions a second at 216 MHz for code that
+# stays in the caches, the machine's "cpu-mips" property while running. The
+# rate follows the clock the firmware sets, and the machine's cache model adds
+# what misses, branches and the write buffer cost. Without it the CPU runs at
+# host speed.
+IPOD_MIPS = 209
+CPU = ('host', 'ipod')
+
 # battery: the raw battery-sense reading the PMU's A/D converter returns
 # (PMUBATT at start-up, the machine's "battery" property while running).
 MAX_BATTERY, DEFAULT_BATTERY = 1023, 844
@@ -803,7 +812,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
            wait=True, boot_timeout=180, elf=None, profile=None, fns=None, trace=False,
            timeline=None, signpost=False, heap=None, symbols=None, cwd=None,
            power='adapter', persist=False, battery=None, record_audio=False,
-           sysinfo=None, qemu_args=None, drive=None):
+           sysinfo=None, qemu_args=None, drive=None, cpu=None, cpu_mips=None):
     """Start a VM; with `wait`, return once the first screen is stable."""
     cwd = Path(cwd or Path.cwd())
     firmware = Path(firmware).expanduser().resolve()
@@ -824,6 +833,14 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
         raise Failure(f'unknown power {power!r}; use {sorted(POWER)}')
     if drive is not None and drive not in DRIVES:
         raise Failure(f'unknown drive {drive!r}; use {sorted(DRIVES)}')
+    if cpu is not None and cpu not in CPU:
+        raise Failure(f'unknown cpu {cpu!r}; use {list(CPU)}')
+    if cpu_mips is not None and not 1 <= cpu_mips <= 1000000:
+        raise Failure(f'cpu_mips must be 1 to 1000000, not {cpu_mips}')
+    if cpu == 'host' and cpu_mips is not None:
+        raise Failure('cpu_mips paces the CPU; leave out cpu host')
+    if cpu_mips is None and cpu == 'ipod':
+        cpu_mips = IPOD_MIPS
     if battery is not None and not 0 <= battery <= MAX_BATTERY:
         raise Failure(f'battery must be 0 to {MAX_BATTERY}, not {battery}')
     base, file_offset = parse_layout(layout)
@@ -882,6 +899,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
                '-no-reboot', '-no-shutdown',
                '-display', 'none' if headless else 'sdl',
                *[arg for value in DRIVES.get(drive, []) for arg in ('-global', value)],
+               *(['-icount', f'mips={cpu_mips},align=on'] if cpu_mips else []),
                *(qemu_args or [])]
     # A windowed VM plays through the host's output; SDL is the build's only
     # live backend. The codec boots at -32 dB, so 20 dB of make-up gain gives a
@@ -929,7 +947,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
               'firmware': {'path': str(firmware), 'sha256': hashlib.sha256(image).hexdigest()},
               'disk': str(disk), 'layout': str(layout.resolve()), 'profile': profiling,
               'power': power, 'persist': persist, 'record_audio': record_audio,
-              'drive': drive,
+              'drive': drive, 'cpu_mips': cpu_mips,
               'battery': DEFAULT_BATTERY if battery is None else battery}
     (run / 'launch.json').write_text(json.dumps(record, indent=2) + '\n')
 
@@ -980,15 +998,20 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
 def status(name):
     run = run_dir(name)
     record = json.loads((run / 'launch.json').read_text())
+    cpu = None
     with QMP(run) as qmp:
         state = qmp.execute('query-status')['status']
         regs = qmp.registers()
+        if record.get('cpu_mips'):
+            cpu = {key: qmp.execute('qom-get', {'path': '/machine', 'property': prop})
+                   for key, prop in (('mips', 'cpu-mips'), ('hz', 'cpu-hz'),
+                                     ('late_ms', 'cpu-late-ms'))}
     return {'name': name, 'state': state, 'asleep': asleep(regs), 'pid': vm_pid(run),
             'pc': f'{regs["pc"]:#010x}', 'lr': f'{regs["lr"]:#010x}',
             'title': record.get('title', ''), 'firmware': record['firmware'],
             'profile': record.get('profile'), 'power': record.get('power', 'adapter'),
             'persist': record.get('persist', False), 'speed': record.get('speed', 1),
-            'hold': record.get('hold', False), 'drive': record.get('drive'),
+            'hold': record.get('hold', False), 'drive': record.get('drive'), 'cpu': cpu,
             'audio': str(run / 'audio.wav') if record.get('record_audio') else None,
             'battery': record.get('battery', DEFAULT_BATTERY), 'run': str(run)}
 

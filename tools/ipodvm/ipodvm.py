@@ -171,6 +171,9 @@ def show(command, data, args):
         print(f'  battery  {data["battery"]} raw')
         if data.get('drive'):
             print(f'  drive    {data["drive"]}')
+        if data.get('cpu'):
+            print(f'  cpu      {data["cpu"]["hz"] / 1e6:g} MHz, {data["cpu"]["mips"]} MIPS '
+                  f'at 216 MHz, {data["cpu"]["late_ms"]} ms behind real time so far')
     else:
         for key, value in data.items():
             if value is not None:
@@ -214,6 +217,11 @@ def main():
     p.add_argument('--drive', choices=sorted(core.DRIVES),
                    help='report a Toshiba hard disk or an iFlash adapter and answer at its '
                         'speed (default: no rotation rate, host speed)')
+    p.add_argument('--cpu', choices=core.CPU,
+                   help='ipod: run guest code as fast as an iPod Classic, with its clock '
+                        'changes and caches modelled (default: host speed)')
+    p.add_argument('--cpu-mips', type=int, metavar='N',
+                   help='pace guest code at N million instructions per second')
     p.add_argument('--qemu-arg', action='append', metavar='ARG',
                    help='extra QEMU argument, repeatable (use --qemu-arg=-global for '
                         'values that start with a dash)')
@@ -237,7 +245,7 @@ def main():
         a.boot_timeout, a.elf, a.profile, a.fn, a.trace, a.timeline, a.signpost, a.heap,
         a.symbols, power=a.power, persist=a.persist, battery=a.battery,
         record_audio=a.record_audio, sysinfo=a.sysinfo, qemu_args=a.qemu_arg,
-        drive=a.drive))
+        drive=a.drive, cpu=a.cpu, cpu_mips=a.cpu_mips))
 
     p = sub.add_parser('disk', help='clone a test disk and install theme packs')
     p.add_argument('--base', required=True, help='disk image to clone (never modified)')
