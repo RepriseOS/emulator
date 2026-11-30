@@ -165,9 +165,13 @@ static int icount_shift_post_load(void *opaque, int version_id)
     return 0;
 }
 
+/* Saved for a rate other than 1000 << shift; plain "shift=N" leaves it out. */
 static bool icount_rate_state_needed(void *opaque)
 {
-    return icount_enabled() == 1;
+    TimersState *s = opaque;
+
+    return icount_enabled() == 1 &&
+           s->icount_ps_per_insn != 1000LL << s->icount_time_shift;
 }
 
 /*
