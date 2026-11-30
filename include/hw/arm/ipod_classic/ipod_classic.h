@@ -243,6 +243,13 @@ typedef struct {
     Clock *sysclk;
     bool semihosting;
     /*
+     * Picoseconds per guest instruction at 216 MHz and speed 1 when -icount
+     * mips=N paces the CPU, 0 otherwise.
+     */
+    int64_t cpu_ps;
+    /* Charge cache misses to a paced CPU (target/arm/tcg/cache_model.c). */
+    bool cache_model;
+    /*
      * Where the CPU starts executing after reset. Either BOOTROM_MEM_BASE when
      * a bootrom is supplied, or SDRAM_MEM_BASE when a raw image is loaded with
      * -kernel.

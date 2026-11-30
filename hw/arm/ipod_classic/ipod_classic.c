@@ -24,10 +24,15 @@
 #include "hw/irq.h"
 #include "sysemu/sysemu.h"
 #include "sysemu/reset.h"
+#include "sysemu/cpu-timers.h"
+#include "sysemu/replay.h"
+#include "exec/tb-flush.h"
+#include "qemu/host-utils.h"
 #include "hw/qdev-clock.h"
 #include "hw/arm/exynos4210.h"
 #include "hw/dma/pl080.h"
 #include "hw/arm/ipod_classic/ipod_classic.h"
+#include "hw/arm/ipod_classic/ipod_classic_clk.h"
 #include "hw/arm/ipod_classic/ipod_classic_cs42l55.h"
 #include "hw/arm/ipod_classic/ipod_classic_hle_audio.h"
 #include "hw/arm/ipod_classic/ipod_classic_hle_np.h"
@@ -500,6 +505,31 @@ static void ipod_classic_get_speed(Object *obj, Visitor *v, const char *name,
     visit_type_uint32(v, name, &value, errp);
 }
 
+/*
+ * The instruction rate follows the CPU clock the guest programs (cpu-mips is
+ * the rate at 216 MHz) and the speed, so the CPU keeps its pace against the
+ * timer block: speed 16 runs the whole machine 16 times faster, as far as the
+ * host keeps up.
+ */
+static void ipod_classic_apply_cpu_rate(IPodClassicMachineState *nms)
+{
+    uint32_t scale = nms->timer ? nms->timer->time_scale : 1;
+    uint32_t hz = nms->clock0 ? nms->clock0->cpu_hz : S5L8702_PLL_HZ;
+
+    if (nms->cpu_ps && hz) {
+        icount_set_ps_per_insn(MAX(1, muldiv64(nms->cpu_ps, S5L8702_PLL_HZ, hz)
+                                      / scale));
+        /* Cycles per instruction at 216 MHz, which is what cpu-mips means. */
+        arm_cache_model.cpi256 = MAX(1, muldiv64(nms->cpu_ps, 256 * 216,
+                                                 1000000));
+    }
+}
+
+static void ipod_classic_cpu_hz_changed(void *opaque)
+{
+    ipod_classic_apply_cpu_rate(opaque);
+}
+
 static void ipod_classic_set_speed(Object *obj, Visitor *v, const char *name,
                                    void *opaque, Error **errp)
 {
@@ -519,6 +549,90 @@ static void ipod_classic_set_speed(Object *obj, Visitor *v, const char *name,
         return;
     }
     ipod_classic_timer_set_scale(nms->timer, value);
+    ipod_classic_apply_cpu_rate(nms);
+}
+
+static void ipod_classic_get_cpu_mips(Object *obj, Visitor *v,
+                                      const char *name, void *opaque,
+                                      Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+    uint32_t value = nms->cpu_ps ? (1000000 + nms->cpu_ps / 2) / nms->cpu_ps
+                                 : 0;
+
+    visit_type_uint32(v, name, &value, errp);
+}
+
+static void ipod_classic_flush_tbs(CPUState *cpu, run_on_cpu_data data)
+{
+    tb_flush(cpu);
+}
+
+static void ipod_classic_set_cpu_mips(Object *obj, Visitor *v,
+                                      const char *name, void *opaque,
+                                      Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+    uint32_t value;
+
+    if (!visit_type_uint32(v, name, &value, errp)) {
+        return;
+    }
+    if (!nms->cpu_ps) {
+        error_setg(errp, "cpu-mips: the CPU runs at host speed; start with "
+                   "-icount mips=N to pace it");
+        return;
+    }
+    if (value < 1 || value > 1000000) {
+        error_setg(errp, "cpu-mips must be 1 to 1000000, not %" PRIu32, value);
+        return;
+    }
+    nms->cpu_ps = (1000000 + value / 2) / value;
+    ipod_classic_apply_cpu_rate(nms);
+    /*
+     * Translated code holds the cache model's costs at the old rate. The
+     * vCPU may be running it, so flush from its own exclusive section.
+     */
+    if (arm_cache_model.enabled && first_cpu) {
+        async_safe_run_on_cpu(first_cpu, ipod_classic_flush_tbs,
+                              RUN_ON_CPU_NULL);
+    }
+}
+
+static void ipod_classic_get_cpu_hz(Object *obj, Visitor *v, const char *name,
+                                    void *opaque, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+    uint32_t value = nms->clock0 ? nms->clock0->cpu_hz : 0;
+
+    visit_type_uint32(v, name, &value, errp);
+}
+
+static bool ipod_classic_get_cache_model(Object *obj, Error **errp)
+{
+    return IPOD_CLASSIC_MACHINE(obj)->cache_model;
+}
+
+static void ipod_classic_set_cache_model(Object *obj, bool value, Error **errp)
+{
+    IPOD_CLASSIC_MACHINE(obj)->cache_model = value;
+}
+
+static void ipod_classic_get_insns(Object *obj, Visitor *v, const char *name,
+                                   void *opaque, Error **errp)
+{
+    uint64_t value = icount_enabled() ? icount_get_raw() : 0;
+
+    visit_type_uint64(v, name, &value, errp);
+}
+
+static void ipod_classic_get_cpu_late_ms(Object *obj, Visitor *v,
+                                         const char *name, void *opaque,
+                                         Error **errp)
+{
+    uint64_t value = icount_enabled() ? icount_get_align_slip() / 1000000 : 0;
+
+    visit_type_uint64(v, name, &value, errp);
 }
 
 static void ipod_classic_instance_init(Object *obj)
@@ -589,7 +703,109 @@ static void ipod_classic_instance_init(Object *obj)
         "guest time, pass that much faster. Settable while running "
         "(qom-set /machine speed 16). Device timers (wheel, LCD, I2C, audio) "
         "and the PMU RTC keep real time, so use 1 for input and audio. Disk "
-        "timing delays scale with it.");
+        "timing delays and a paced CPU (cpu-mips) scale with it.");
+
+    object_property_add(obj, "cpu-mips", "uint32", ipod_classic_get_cpu_mips,
+                        ipod_classic_set_cpu_mips, NULL, NULL);
+    object_property_set_description(obj, "cpu-mips",
+        "Million guest instructions per second of guest time with the CPU "
+        "at 216 MHz and speed 1, 0 when the CPU runs at host speed. The rate "
+        "follows the CPU clock the guest programs (cpu-hz). Start with "
+        "-icount mips=N,align=on to pace the CPU in real time; settable "
+        "while running (qom-set /machine cpu-mips 100). A shift keeps the "
+        "plain instruction clock.");
+
+    object_property_add(obj, "cpu-hz", "uint32", ipod_classic_get_cpu_hz,
+                        NULL, NULL, NULL);
+    object_property_set_description(obj, "cpu-hz",
+        "ARM core clock the guest has programmed into the clock block "
+        "(CG16_SYS and CLKCON1), in Hz.");
+
+    object_property_add(obj, "insns", "uint64", ipod_classic_get_insns,
+                        NULL, NULL, NULL);
+    object_property_set_description(obj, "insns",
+        "Guest instructions executed since start-up under -icount, plus the "
+        "instruction time cache misses cost, 0 without -icount. Exact while "
+        "the machine is stopped.");
+
+    /*
+     * The ARM926EJ-S cache model, measured against an iPod Classic running
+     * a CPU benchmark at 216 MHz (alu, memcpy, pointer chase, framebuffer
+     * fill, text; each within 5%): straight-line code that stays in the
+     * caches retires about 209 million instructions a second (cpu-mips). A
+     * taken branch costs 2 cycles more, a single load 1, LDM and STM 1 for
+     * each register past the first; a read that misses costs about 35 after
+     * the write buffer has emptied, 17 more right after writes, and the
+     * write buffer passes one store to SDRAM about every 9.
+     */
+    IPOD_CLASSIC_MACHINE(obj)->cache_model = true;
+    object_property_add_bool(obj, "cache-model", ipod_classic_get_cache_model,
+                             ipod_classic_set_cache_model);
+    object_property_set_description(obj, "cache-model",
+        "With -icount, model the ARM926's 16 KB instruction and data caches "
+        "and charge each miss as guest time. Read at start-up.");
+    arm_cache_model.read_miss = 35;
+    arm_cache_model.write_drain = 9;
+    arm_cache_model.write_depth = 16;
+    arm_cache_model.turnaround = 17;
+    arm_cache_model.branch = 2;
+    arm_cache_model.multiple = 1;
+    arm_cache_model.load = 1;
+    arm_cache_model.writeback = 30;
+    arm_cache_model.uncached_read = 20;
+    arm_cache_model.fast = 1;
+    arm_cache_model.device = 10;
+    {
+        static const struct {
+            const char *name;
+            uint32_t *field;
+            const char *what;
+        } costs[] = {
+            { "cache-read-miss", &arm_cache_model.read_miss,
+              "a line fill from SDRAM" },
+            { "cache-write-drain", &arm_cache_model.write_drain,
+              "the write buffer writing one store to SDRAM" },
+            { "cache-writeback", &arm_cache_model.writeback,
+              "writing back a dirty line" },
+            { "cache-turnaround", &arm_cache_model.turnaround,
+              "a read from SDRAM right after writes" },
+            { "cache-branch", &arm_cache_model.branch,
+              "a taken branch on top of its instruction (read when code is "
+              "translated)" },
+            { "cache-load", &arm_cache_model.load,
+              "a single load, the load-use interlock on average (read when "
+              "code is translated)" },
+            { "cache-multiple", &arm_cache_model.multiple,
+              "each LDM/STM register past the first (read when code is "
+              "translated)" },
+            { "cache-uncached-read", &arm_cache_model.uncached_read,
+              "a read from uncached SDRAM" },
+            { "cache-iram", &arm_cache_model.fast,
+              "a data access to IRAM" },
+            { "cache-device", &arm_cache_model.device,
+              "a device register access" },
+        };
+        object_property_add_uint32_ptr(obj, "cache-write-depth",
+                                       &arm_cache_model.write_depth,
+                                       OBJ_PROP_FLAG_READWRITE);
+        object_property_set_description(obj, "cache-write-depth",
+            "Stores the write buffer holds before the core waits. Settable "
+            "while running.");
+        for (int i = 0; i < ARRAY_SIZE(costs); i++) {
+            g_autofree char *desc =
+                g_strdup_printf("CPU cycles the cache model charges for %s. "
+                                "Settable while running.", costs[i].what);
+            object_property_add_uint32_ptr(obj, costs[i].name, costs[i].field,
+                                           OBJ_PROP_FLAG_READWRITE);
+            object_property_set_description(obj, costs[i].name, desc);
+        }
+    }
+
+    object_property_add(obj, "cpu-late-ms", "uint64",
+                        ipod_classic_get_cpu_late_ms, NULL, NULL, NULL);
+    object_property_set_description(obj, "cpu-late-ms",
+        "With -icount align=on: how much real time the guest fell behind "
+        "and wrote off because the host could not keep its pace.");
 }
 
 static inline qemu_irq s5l8702_get_irq(IPodClassicMachineState *s, int n)
@@ -837,6 +1053,8 @@ static void ipod_classic_machine_init(MachineState *machine)
     /* Clock and PLL block. */
     dev = qdev_new(TYPE_IPOD_CLASSIC_CLK);
     nms->clock0 = IPOD_CLASSIC_CLK(dev);
+    nms->clock0->cpu_hz_changed = ipod_classic_cpu_hz_changed;
+    nms->clock0->cpu_hz_opaque = nms;
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, CLOCK0_MEM_BASE);
 
@@ -846,6 +1064,20 @@ static void ipod_classic_machine_init(MachineState *machine)
      */
     dev = qdev_new(TYPE_IPOD_CLASSIC_TIMER);
     nms->timer = IPOD_CLASSIC_TIMER(dev);
+    /*
+     * -icount mips=N paces the CPU like an iPod; a shift keeps QEMU's plain
+     * instruction clock. The cache model's charges depend on how icount
+     * splits its budget, which record/replay does by event count.
+     */
+    nms->cpu_ps = icount_get_configured_mips() ? icount_get_ps_per_insn() : 0;
+    arm_cache_model.enabled = nms->cpu_ps && nms->cache_model &&
+                              replay_mode == REPLAY_MODE_NONE;
+    arm_cache_model.cpi256 = MAX(1, muldiv64(nms->cpu_ps, 256 * 216, 1000000));
+    arm_cache_model.sdram_base[0] = SDRAM_MEM_BASE;
+    arm_cache_model.sdram_base[1] = SDRAM_UNCACHED_MEM_BASE;
+    arm_cache_model.sdram_size = SDRAM_MEM_SIZE;
+    arm_cache_model.fast_base = IRAM0_MEM_BASE;
+    arm_cache_model.fast_size = IRAM0_MEM_SIZE + IRAM1_MEM_SIZE;
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, TIMER_MEM_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,

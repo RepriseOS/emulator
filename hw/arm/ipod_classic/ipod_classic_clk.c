@@ -60,6 +60,53 @@ static uint32_t ipod_classic_clk_read_word(IPodClassicClkState *s,
     }
 }
 
+/*
+ * The ARM core clock. Apple's retailOS steps it between 216 MHz while it works
+ * and 18 MHz (CDIV 12) about ten seconds after the last input; in standby it
+ * gates CG16_SYS altogether, with the CPU halted in WFI, and the last rate
+ * stands.
+ */
+static uint32_t ipod_classic_clk_cpu_hz(IPodClassicClkState *s)
+{
+    uint32_t cg16 = s->reg[S5L8702_CLK_CLKCON0 / 4] & 0xffff;
+    uint32_t con1 = s->reg[S5L8702_CLK_CLKCON1 / 4];
+    uint32_t fclk;
+
+    if (cg16 & S5L8702_CG16_DISABLE) {
+        return s->cpu_hz;
+    }
+    /*
+     * The machine starts the OS without the bootloader, which leaves CG16_SYS
+     * at 0x3000 (PLL2, undivided); until the OS writes it, count it as that.
+     */
+    if (!cg16) {
+        return S5L8702_PLL_HZ / ((con1 & S5L8702_CLKCON1_CDIV_EN) ?
+                                 (S5L8702_CLKCON1_CDIV(con1) + 1) * 2 : 1);
+    }
+    if (cg16 & S5L8702_CG16_UNKOSC) {
+        fclk = S5L8702_UNKOSC_HZ;
+    } else {
+        fclk = S5L8702_CG16_SEL(cg16) ? S5L8702_PLL_HZ : S5L8702_OSC0_HZ;
+    }
+    fclk /= (S5L8702_CG16_DIV1(cg16) + 1) * (S5L8702_CG16_DIV2(cg16) + 1);
+    if (con1 & S5L8702_CLKCON1_CDIV_EN) {
+        fclk /= (S5L8702_CLKCON1_CDIV(con1) + 1) * 2;
+    }
+    return fclk;
+}
+
+static void ipod_classic_clk_update_cpu_hz(IPodClassicClkState *s)
+{
+    uint32_t hz = ipod_classic_clk_cpu_hz(s);
+
+    if (hz != s->cpu_hz) {
+        s->cpu_hz = hz;
+        if (s->cpu_hz_changed) {
+            s->cpu_hz_changed(s->cpu_hz_opaque);
+        }
+    }
+}
+
 static void ipod_classic_clk_write_word(IPodClassicClkState *s,
                                         hwaddr offset, uint32_t value)
 {
@@ -182,13 +229,16 @@ static void ipod_classic_clk_write(void *opaque, hwaddr offset,
     }
     if (size == 4) {
         ipod_classic_clk_write_word(s, word, value);
-        return;
+    } else {
+        /* RSTSR is write-one-to-clear: the other lanes must write zeros. */
+        base = word == S5L8702_CLK_RSTSR ? 0 : s->reg[word / 4];
+        ipod_classic_clk_write_word(s, word,
+                                    deposit32(base, (offset & 3) * 8, size * 8,
+                                              value));
     }
-    /* RSTSR is write-one-to-clear: the other lanes must write zeros. */
-    base = word == S5L8702_CLK_RSTSR ? 0 : s->reg[word / 4];
-    ipod_classic_clk_write_word(s, word,
-                                deposit32(base, (offset & 3) * 8, size * 8,
-                                          value));
+    if (word == S5L8702_CLK_CLKCON0 || word == S5L8702_CLK_CLKCON1) {
+        ipod_classic_clk_update_cpu_hz(s);
+    }
 }
 
 static const MemoryRegionOps ipod_classic_clk_ops = {
@@ -210,21 +260,36 @@ static void ipod_classic_clk_reset(DeviceState *dev)
      * state real silicon can be in.
      */
     s->reg[S5L8702_CLK_RSTSR / 4] = S5L8702_RSTSR_HWR;
+    ipod_classic_clk_update_cpu_hz(s);
 }
 
 static void ipod_classic_clk_init(Object *obj)
 {
     IPodClassicClkState *s = IPOD_CLASSIC_CLK(obj);
 
+    s->cpu_hz = S5L8702_PLL_HZ;
     memory_region_init_io(&s->iomem, obj, &ipod_classic_clk_ops, s,
                           TYPE_IPOD_CLASSIC_CLK, S5L8702_CLK_MEM_SIZE);
     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->iomem);
+}
+
+static int ipod_classic_clk_post_load(void *opaque, int version_id)
+{
+    IPodClassicClkState *s = opaque;
+
+    /* The rate goes with the loaded clock even when it matches ours. */
+    ipod_classic_clk_update_cpu_hz(s);
+    if (s->cpu_hz_changed) {
+        s->cpu_hz_changed(s->cpu_hz_opaque);
+    }
+    return 0;
 }
 
 static const VMStateDescription vmstate_ipod_classic_clk = {
     .name = TYPE_IPOD_CLASSIC_CLK,
     .version_id = 1,
     .minimum_version_id = 1,
+    .post_load = ipod_classic_clk_post_load,
     .fields = (VMStateField[]) {
         VMSTATE_UINT32_ARRAY(reg, IPodClassicClkState,
                              S5L8702_CLK_MEM_SIZE / 4),

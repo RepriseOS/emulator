@@ -61,6 +61,28 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicClkState, IPOD_CLASSIC_CLK)
 #define S5L8702_PLLLOCK_LCK(n)    (1u << (n))
 #define S5L8702_PLLLOCK_DMLCK(n)  (1u << (4 + (n)))
 
+/*
+ * CG16_SYS, the low half of CLKCON0, makes FClk: a source (oscillator or one
+ * of the PLLs) and two dividers. CLKCON1's CDIV divides FClk down to the ARM
+ * core clock. Encodings from Rockbox, s5l87xx.h and clocking-s5l8702.c.
+ */
+#define S5L8702_CG16_DISABLE      (1u << 15)
+#define S5L8702_CG16_SEL(v)       (((v) >> 12) & 0x3)   /* 0: OSC0, n: PLLn-1 */
+#define S5L8702_CG16_UNKOSC       (1u << 11)
+#define S5L8702_CG16_DIV2(v)      (((v) >> 4) & 0xf)
+#define S5L8702_CG16_DIV1(v)      ((v) & 0xf)
+#define S5L8702_CLKCON1_CDIV_EN   (1u << 30)
+#define S5L8702_CLKCON1_CDIV(v)   (((v) >> 24) & 0x1f)  /* cdiv = (n + 1) * 2 */
+
+#define S5L8702_OSC0_HZ     12000000
+#define S5L8702_UNKOSC_HZ   24000000
+/*
+ * The PLLs are not modelled: the bootloader sets them up before the OS runs,
+ * and on the Classic it is PLL2 at 216 MHz that drives FClk. Every PLL source
+ * counts as that.
+ */
+#define S5L8702_PLL_HZ      216000000
+
 /* RSTSR: which event caused the last reset. */
 #define S5L8702_RSTSR_HWR  (1u << 0)   /* hardware / power on */
 #define S5L8702_RSTSR_SWR  (1u << 1)   /* SWRCON */
@@ -80,6 +102,11 @@ struct IPodClassicClkState {
 
     MemoryRegion iomem;
     uint32_t reg[S5L8702_CLK_MEM_SIZE / 4];
+
+    /* ARM core clock from CG16_SYS and CLKCON1, and who to tell about it. */
+    uint32_t cpu_hz;
+    void (*cpu_hz_changed)(void *opaque);
+    void *cpu_hz_opaque;
 };
 
 #endif
