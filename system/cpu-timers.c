@@ -157,6 +157,19 @@ static bool icount_shift_state_needed(void *opaque)
     return icount_enabled() == 2;
 }
 
+static int icount_shift_post_load(void *opaque, int version_id)
+{
+    TimersState *s = opaque;
+
+    s->icount_ps_per_insn = 1000LL << s->icount_time_shift;
+    return 0;
+}
+
+static bool icount_rate_state_needed(void *opaque)
+{
+    return icount_enabled() == 1;
+}
+
 /*
  * Subsection for warp timer migration is optional, because may not be created
  */
@@ -189,9 +202,22 @@ static const VMStateDescription icount_vmstate_shift = {
     .version_id = 2,
     .minimum_version_id = 2,
     .needed = icount_shift_state_needed,
+    .post_load = icount_shift_post_load,
     .fields = (VMStateField[]) {
         VMSTATE_INT16(icount_time_shift, TimersState),
         VMSTATE_INT64(last_delta, TimersState),
+        VMSTATE_END_OF_LIST()
+    }
+};
+
+/* The precise rate, which "mips=N" and icount_set_ps_per_insn() can set. */
+static const VMStateDescription icount_vmstate_rate = {
+    .name = "timer/icount/rate",
+    .version_id = 1,
+    .minimum_version_id = 1,
+    .needed = icount_rate_state_needed,
+    .fields = (VMStateField[]) {
+        VMSTATE_INT64(icount_ps_per_insn, TimersState),
         VMSTATE_END_OF_LIST()
     }
 };
@@ -213,6 +239,7 @@ static const VMStateDescription icount_vmstate_timers = {
         &icount_vmstate_warp_timer,
         &icount_vmstate_adjust_timers,
         &icount_vmstate_shift,
+        &icount_vmstate_rate,
         NULL
     }
 };

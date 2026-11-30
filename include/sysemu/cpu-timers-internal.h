@@ -43,6 +43,13 @@ typedef struct TimersState {
 
     /* Conversion factor from emulated instructions to virtual clock ticks.  */
     int16_t icount_time_shift;
+    /*
+     * The same factor in picoseconds per instruction, the value the
+     * conversions use: 1000 << icount_time_shift, or 10^6 / N for "mips=N".
+     */
+    int64_t icount_ps_per_insn;
+    /* Realtime the align code has written off because the guest fell behind. */
+    int64_t icount_align_slip;
     /* Icount delta used for shift auto adjust. */
     int64_t last_delta;
 
@@ -62,6 +69,13 @@ typedef struct TimersState {
 } TimersState;
 
 extern TimersState timers_state;
+
+/*
+ * With icount align=on, the most a guest is allowed to fall behind real time;
+ * anything beyond it is written off (icount_align_slip), so after a slow host
+ * or a stall the guest runs at most this much flat out to catch up.
+ */
+#define ICOUNT_ALIGN_MAX_LATE (NANOSECONDS_PER_SECOND / 10)
 
 /*
  * icount needs this internal from cpu-timers when adjusting the icount shift.

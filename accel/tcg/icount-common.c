@@ -24,6 +24,7 @@
 
 #include "qemu/osdep.h"
 #include "qemu/cutils.h"
+#include "qemu/host-utils.h"
 #include "migration/vmstate.h"
 #include "qapi/error.h"
 #include "qemu/error-report.h"
@@ -48,6 +49,7 @@
 static bool icount_sleep = true;
 /* Arbitrarily pick 1MIPS as the minimum allowable speed.  */
 #define MAX_ICOUNT_SHIFT 10
+#define MAX_ICOUNT_PS_PER_INSN (1000 << MAX_ICOUNT_SHIFT)
 
 /*
  * 0 = Do not count executed instructions.
@@ -88,7 +90,31 @@ static void icount_update_locked(CPUState *cpu)
     cpu->icount_budget -= executed;
 
     qatomic_set_i64(&timers_state.qemu_icount,
-                    timers_state.qemu_icount + executed);
+                    timers_state.qemu_icount + executed + cpu->icount_stall);
+    cpu->icount_stall = 0;
+}
+
+int64_t icount_now(CPUState *cpu)
+{
+    return qatomic_read_i64(&timers_state.qemu_icount) +
+           icount_get_executed(cpu) + cpu->icount_stall;
+}
+
+/*
+ * The decrementer must not go below zero in the middle of a TB, so the charge
+ * comes out of icount_extra first, then out of what the decrementer has left;
+ * the next TB then finds the budget spent and leaves for the timers.
+ */
+void icount_charge(CPUState *cpu, int64_t units)
+{
+    int64_t take = MIN(units, cpu->icount_extra);
+    int64_t low = cpu->neg.icount_decr.u16.low;
+
+    cpu->icount_extra -= take;
+    units -= take;
+    take = MIN(units, low);
+    cpu->neg.icount_decr.u16.low = low - take;
+    cpu->icount_stall += units - take;
 }
 
 /*
@@ -157,7 +183,54 @@ int64_t icount_get(void)
 
 int64_t icount_to_ns(int64_t icount)
 {
-    return icount << qatomic_read(&timers_state.icount_time_shift);
+    uint32_t ps = qatomic_read_i64(&timers_state.icount_ps_per_insn);
+
+    return icount < 0 ? -(int64_t)muldiv64(-icount, ps, 1000)
+                      : (int64_t)muldiv64(icount, ps, 1000);
+}
+
+static void icount_set_shift(int shift)
+{
+    qatomic_set(&timers_state.icount_time_shift, shift);
+    qatomic_set_i64(&timers_state.icount_ps_per_insn, 1000LL << shift);
+}
+
+static int64_t icount_mips;
+
+int64_t icount_get_configured_mips(void)
+{
+    return icount_mips;
+}
+
+int64_t icount_get_ps_per_insn(void)
+{
+    return qatomic_read_i64(&timers_state.icount_ps_per_insn);
+}
+
+void icount_set_ps_per_insn(int64_t ps)
+{
+    CPUState *cpu;
+    int64_t now;
+
+    assert(use_icount == 1);
+    ps = MAX(1, MIN(ps, MAX_ICOUNT_PS_PER_INSN));
+    seqlock_write_lock(&timers_state.vm_clock_seqlock,
+                       &timers_state.vm_clock_lock);
+    now = icount_get_locked();
+    qatomic_set_i64(&timers_state.icount_ps_per_insn, ps);
+    qatomic_set_i64(&timers_state.qemu_icount_bias,
+                    now - icount_to_ns(timers_state.qemu_icount));
+    seqlock_write_unlock(&timers_state.vm_clock_seqlock,
+                         &timers_state.vm_clock_lock);
+    CPU_FOREACH(cpu) {
+        qemu_cpu_kick(cpu);
+    }
+    qemu_clock_notify(QEMU_CLOCK_VIRTUAL);
+}
+
+int64_t icount_get_align_slip(void)
+{
+    return qatomic_read_i64(&timers_state.icount_align_slip);
 }
 
 /*
@@ -191,20 +264,17 @@ static void icount_adjust(void)
         && timers_state.last_delta + ICOUNT_WOBBLE < delta * 2
         && timers_state.icount_time_shift > 0) {
         /* The guest is getting too far ahead.  Slow time down.  */
-        qatomic_set(&timers_state.icount_time_shift,
-                    timers_state.icount_time_shift - 1);
+        icount_set_shift(timers_state.icount_time_shift - 1);
     }
     if (delta < 0
         && timers_state.last_delta - ICOUNT_WOBBLE > delta * 2
         && timers_state.icount_time_shift < MAX_ICOUNT_SHIFT) {
         /* The guest is getting too far behind.  Speed time up.  */
-        qatomic_set(&timers_state.icount_time_shift,
-                    timers_state.icount_time_shift + 1);
+        icount_set_shift(timers_state.icount_time_shift + 1);
     }
     timers_state.last_delta = delta;
     qatomic_set_i64(&timers_state.qemu_icount_bias,
-                    cur_icount - (timers_state.qemu_icount
-                                  << timers_state.icount_time_shift));
+                    cur_icount - icount_to_ns(timers_state.qemu_icount));
     seqlock_write_unlock(&timers_state.vm_clock_seqlock,
                          &timers_state.vm_clock_lock);
 }
@@ -226,8 +296,27 @@ static void icount_adjust_vm(void *opaque)
 
 int64_t icount_round(int64_t count)
 {
-    int shift = qatomic_read(&timers_state.icount_time_shift);
-    return (count + (1 << shift) - 1) >> shift;
+    int64_t ps = qatomic_read_i64(&timers_state.icount_ps_per_insn);
+    return (count * 1000 + ps - 1) / ps;
+}
+
+/*
+ * With align=on, how far QEMU_CLOCK_VIRTUAL is behind realtime at clock, up to
+ * ICOUNT_ALIGN_MAX_LATE (cpu_exec writes off the rest). An idle guest
+ * catches up by this much when it warps, which brings the host time spent
+ * between guest instructions to the guest's clock. Called with
+ * vm_clock_seqlock held for writing.
+ */
+static int64_t icount_align_lag_locked(int64_t clock)
+{
+    int64_t now;
+
+    if (!icount_align_option) {
+        return 0;
+    }
+    now = timers_state.qemu_icount_bias + icount_to_ns(timers_state.qemu_icount);
+    return MAX(0, MIN(clock - timers_state.icount_align_slip - now,
+                      ICOUNT_ALIGN_MAX_LATE));
 }
 
 static void icount_warp_rt(void)
@@ -270,6 +359,7 @@ static void icount_warp_rt(void)
             }
             warp_delta = MIN(warp_delta, delta);
         }
+        warp_delta = MAX(warp_delta, icount_align_lag_locked(clock));
         qatomic_set_i64(&timers_state.qemu_icount_bias,
                         timers_state.qemu_icount_bias + warp_delta);
     }
@@ -384,6 +474,7 @@ void icount_start_warp_timer(void)
                 || timers_state.vm_clock_warp_start > clock) {
                 timers_state.vm_clock_warp_start = clock;
             }
+            deadline = MAX(0, deadline - icount_align_lag_locked(clock));
             seqlock_write_unlock(&timers_state.vm_clock_seqlock,
                                  &timers_state.vm_clock_lock);
             timer_mod_anticipate(timers_state.icount_warp_timer,
@@ -422,10 +513,24 @@ void icount_account_warp_timer(void)
 void icount_configure(QemuOpts *opts, Error **errp)
 {
     const char *option = qemu_opt_get(opts, "shift");
+    const char *mips_option = qemu_opt_get(opts, "mips");
     bool sleep = qemu_opt_get_bool(opts, "sleep", true);
     bool align = qemu_opt_get_bool(opts, "align", false);
     long time_shift = -1;
+    long mips = 0;
 
+    if (option && mips_option) {
+        error_setg(errp, "icount: shift and mips are exclusive");
+        return;
+    }
+    if (mips_option) {
+        if (qemu_strtol(mips_option, NULL, 0, &mips) < 0
+            || mips < 1 || mips > 1000000) {
+            error_setg(errp, "icount: mips must be 1 to 1000000");
+            return;
+        }
+        option = "0";
+    }
     if (!option) {
         if (qemu_opt_get(opts, "align") != NULL) {
             error_setg(errp, "Please specify shift option when using align");
@@ -461,7 +566,11 @@ void icount_configure(QemuOpts *opts, Error **errp)
     icount_align_option = align;
 
     if (time_shift >= 0) {
-        timers_state.icount_time_shift = time_shift;
+        icount_set_shift(time_shift);
+        if (mips) {
+            timers_state.icount_ps_per_insn = (1000000 + mips / 2) / mips;
+            icount_mips = mips;
+        }
         icount_enable_precise();
         return;
     }
@@ -472,7 +581,7 @@ void icount_configure(QemuOpts *opts, Error **errp)
      * 125MIPS seems a reasonable initial guess at the guest speed.
      * It will be corrected fairly quickly anyway.
      */
-    timers_state.icount_time_shift = 3;
+    icount_set_shift(3);
 
     /*
      * Have both realtime and virtual time triggers for speed adjustment.

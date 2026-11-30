@@ -489,6 +489,8 @@ struct CPUState {
     int singlestep_enabled;
     int64_t icount_budget;
     int64_t icount_extra;
+    /* Charged by icount_charge() beyond the budget, settled at the next update. */
+    int64_t icount_stall;
     uint64_t random_seed;
     sigjmp_buf jmp_env;
 

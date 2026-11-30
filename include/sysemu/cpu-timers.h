@@ -50,6 +50,32 @@ int64_t icount_get(void);
  */
 int64_t icount_to_ns(int64_t icount);
 
+/*
+ * Instruction rate in picoseconds per instruction (precise mode only). Setting
+ * it keeps QEMU_CLOCK_VIRTUAL continuous and kicks the vCPUs so the running
+ * budget is recomputed at the new rate.
+ */
+int64_t icount_get_ps_per_insn(void);
+/* N of "-icount mips=N", 0 for a shift or no icount. */
+int64_t icount_get_configured_mips(void);
+void icount_set_ps_per_insn(int64_t ps);
+
+/*
+ * Charge units of instruction time the vCPU spent without executing anything,
+ * a cache miss for instance, from its current budget. What the budget no
+ * longer covers is added at the next icount_update. Called by the vCPU thread.
+ */
+void icount_charge(CPUState *cpu, int64_t units);
+
+/*
+ * The vCPU's instruction count right now, charges included, for timing models
+ * that run on the vCPU thread between icount updates.
+ */
+int64_t icount_now(CPUState *cpu);
+
+/* How much realtime align=on has dropped because the guest ran late, in ns. */
+int64_t icount_get_align_slip(void);
+
 /* configure the icount options, including "shift" */
 void icount_configure(QemuOpts *opts, Error **errp);
 

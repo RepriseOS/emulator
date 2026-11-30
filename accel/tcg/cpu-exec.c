@@ -36,6 +36,8 @@
 #include "sysemu/cpus.h"
 #include "exec/cpu-all.h"
 #include "sysemu/cpu-timers.h"
+#include "qemu/seqlock.h"
+#include "sysemu/cpu-timers-internal.h"
 #include "exec/replay-core.h"
 #include "sysemu/tcg.h"
 #include "exec/helper-proto-common.h"
@@ -122,8 +124,17 @@ static void init_delay_params(SyncClocks *sc, CPUState *cpu)
     if (!icount_align_option) {
         return;
     }
-    sc->realtime_clock = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL_RT);
+    sc->realtime_clock = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL_RT) -
+                         qatomic_read_i64(&timers_state.icount_align_slip);
     sc->diff_clk = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - sc->realtime_clock;
+    if (sc->diff_clk < -ICOUNT_ALIGN_MAX_LATE) {
+        int64_t excess = -sc->diff_clk - ICOUNT_ALIGN_MAX_LATE;
+
+        qatomic_set_i64(&timers_state.icount_align_slip,
+                        timers_state.icount_align_slip + excess);
+        sc->realtime_clock -= excess;
+        sc->diff_clk = -ICOUNT_ALIGN_MAX_LATE;
+    }
     sc->last_cpu_icount
         = cpu->icount_extra + cpu->neg.icount_decr.u16.low;
     if (sc->diff_clk < max_delay) {
