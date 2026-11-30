@@ -1023,7 +1023,8 @@ static void gen_cache_data(DisasContext *s, TCGv_i32 a32, int index,
 
 /*
  * The same for code, once at the start of a TB and once for each 32-byte line
- * it runs into. The TB may run at another virtual address than the one it was
+ * it runs into; a 32-bit Thumb instruction can carry the PC past the start of
+ * a line. The TB may run at another virtual address than the one it was
  * translated at (CF_PCREL), so the address is the PC at run time.
  */
 static void gen_cache_insn(DisasContext *s, uint32_t pc)
@@ -1033,9 +1034,11 @@ static void gen_cache_insn(DisasContext *s, uint32_t pc)
     TCGLabel *hit;
 
     if (!arm_cache_model.enabled ||
-        (s->base.num_insns != 1 && pc % ARM_CACHE_LINE)) {
+        (s->base.num_insns != 1 &&
+         (pc & ~(ARM_CACHE_LINE - 1)) == s->cache_iline)) {
         return;
     }
+    s->cache_iline = pc & ~(ARM_CACHE_LINE - 1);
     vpc = tcg_temp_new_i32();
     off = tcg_temp_new_i32();
     tag = tcg_temp_new_i32();
