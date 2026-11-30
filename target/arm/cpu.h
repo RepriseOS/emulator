@@ -230,6 +230,53 @@ typedef struct ARMMMUFaultInfo ARMMMUFaultInfo;
 
 typedef struct NVICState NVICState;
 
+/*
+ * A timing model of an ARM926EJ-S's caches for icount: 16 KB instruction and
+ * data caches, four ways of 32-byte lines. Each set lists its lines most
+ * recently used first; a tag is the line address with the ARM_CACHE_* bits.
+ * Only the time a miss costs is modelled, never the data. See
+ * tcg/cache_model.c.
+ */
+#define ARM_CACHE_SETS   128
+#define ARM_CACHE_WAYS   4
+#define ARM_CACHE_LINE   32
+#define ARM_CACHE_VALID  1u
+#define ARM_CACHE_DIRTY  2u
+#define ARM_CACHE_WB     4u     /* write-back line: store hits stay in it */
+
+typedef struct ARMCacheSim {
+    uint32_t dtag[ARM_CACHE_SETS][ARM_CACHE_WAYS];
+    uint32_t itag[ARM_CACHE_SETS][ARM_CACHE_WAYS];
+    uint32_t frac;              /* cycles not yet charged, x256 */
+    int64_t wb_free;            /* icount x256 when the write buffer is empty */
+    bool wb_used;               /* stores went out since the last read */
+} ARMCacheSim;
+
+/* What the model charges, in CPU cycles; set by the board before it runs. */
+typedef struct ARMCacheModel {
+    bool enabled;               /* read when code is translated */
+    uint32_t cpi256;            /* cycles per instruction, x256 */
+    uint32_t read_miss;         /* line fill from SDRAM */
+    uint32_t write_drain;       /* the write buffer writing one store to SDRAM */
+    uint32_t write_depth;       /* stores the write buffer holds */
+    uint32_t turnaround;        /* a read from SDRAM right after writes */
+    uint32_t branch;            /* a taken branch, on top of its instruction */
+    uint32_t multiple;          /* each register of LDM/STM past the first */
+    uint32_t load;              /* a single load (load-use interlock) */
+    uint32_t writeback;         /* a dirty line written back on eviction */
+    uint32_t uncached_read;     /* a read from uncached SDRAM */
+    uint32_t fast;              /* an access to on-chip RAM */
+    uint32_t device;            /* an access to a device */
+    uint64_t sdram_base[2], sdram_size;   /* SDRAM and its alias, physical */
+    uint64_t fast_base, fast_size;        /* on-chip RAM, physical */
+} ARMCacheModel;
+
+extern ARMCacheModel arm_cache_model;
+
+/* A CP15 c7 cache operation (CRm, opc2, the value written) for the model. */
+void arm_cache_model_maint(struct CPUArchState *env, int crm, int opc2,
+                           uint32_t value);
+
 typedef struct CPUArchState {
     /* Regs for current mode.  */
     uint32_t regs[16];
@@ -742,6 +789,9 @@ typedef struct CPUArchState {
 
     /* Optional fault info across tlb lookup. */
     ARMMMUFaultInfo *tlb_fi;
+
+    /* The cache model's tags (see tcg/cache_model.c); reset empties them. */
+    ARMCacheSim cachesim;
 
     /* Fields up to this point are cleared by a CPU reset */
     struct {} end_reset_fields;

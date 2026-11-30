@@ -298,11 +298,51 @@ TCGv_i32 add_reg_for_lit(DisasContext *s, int reg, int ofs)
     return tmp;
 }
 
+/*
+ * For the cache timing model (cache_model.c): cycles an instruction costs on
+ * top of its own, as instruction time taken off the icount decrementer, which
+ * stays at zero or above. A taken branch costs arm_cache_model.branch, a load
+ * or store multiple arm_cache_model.multiple for each register past the
+ * first, a single load arm_cache_model.load (the interlock when the next
+ * instruction uses it, on average). The conversion to instruction time uses
+ * the rate at translation, and whatever the decrementer cannot cover is not
+ * charged.
+ */
+static void gen_cache_cycles(DisasContext *s, unsigned cycles)
+{
+    int units;
+    TCGv_i32 low;
+
+    if (!cycles || !arm_cache_model.enabled || !(tb_cflags(s->base.tb) & CF_USE_ICOUNT)) {
+        return;
+    }
+    units = (cycles * 256 + arm_cache_model.cpi256 / 2) /
+            arm_cache_model.cpi256;
+    if (!units) {
+        return;
+    }
+    low = tcg_temp_new_i32();
+    tcg_gen_ld16u_i32(low, tcg_env,
+                      offsetof(ArchCPU, parent_obj.neg.icount_decr.u16.low) -
+                      offsetof(ArchCPU, env));
+    tcg_gen_subi_i32(low, low, units);
+    tcg_gen_smax_i32(low, low, tcg_constant_i32(0));
+    tcg_gen_st16_i32(low, tcg_env,
+                     offsetof(ArchCPU, parent_obj.neg.icount_decr.u16.low) -
+                     offsetof(ArchCPU, env));
+}
+
+static void gen_cache_branch(DisasContext *s)
+{
+    gen_cache_cycles(s, arm_cache_model.branch);
+}
+
 /* Set a CPU register.  The source must be a temporary and will be
    marked as dead.  */
 void store_reg(DisasContext *s, int reg, TCGv_i32 var)
 {
     if (reg == 15) {
+        gen_cache_branch(s);
         /* In Thumb mode, we must ignore bit 0.
          * In ARM mode, for ARMv4 and ARMv5, it is UNPREDICTABLE if bits [1:0]
          * are not 0b00, but for ARMv6 and above, we must ignore bits [1:0].
@@ -754,6 +794,7 @@ void gen_update_pc(DisasContext *s, target_long diff)
 /* Set PC and Thumb state from var.  var is marked as dead.  */
 static inline void gen_bx(DisasContext *s, TCGv_i32 var)
 {
+    gen_cache_branch(s);
     s->base.is_jmp = DISAS_JUMP;
     tcg_gen_andi_i32(cpu_R[15], var, ~1);
     tcg_gen_andi_i32(var, var, 1);
@@ -934,6 +975,86 @@ static TCGv gen_aa32_addr(DisasContext *s, TCGv_i32 a32, MemOp op)
 }
 
 /*
+ * The cache timing model (cache_model.c): compare the access with the most
+ * recently used line of its set, and leave anything else to the helper. A
+ * store only hits inline in a write-back line, which it marks dirty.
+ */
+static void gen_cache_data(DisasContext *s, TCGv_i32 a32, int index,
+                           bool store)
+{
+    TCGv_i32 off, tag, want;
+    TCGv_ptr ptr;
+    TCGLabel *miss, *done;
+
+    if (!arm_cache_model.enabled) {
+        return;
+    }
+    off = tcg_temp_new_i32();
+    tag = tcg_temp_new_i32();
+    want = tcg_temp_new_i32();
+    ptr = tcg_temp_new_ptr();
+    miss = gen_new_label();
+    done = gen_new_label();
+
+    /* The set's first way: (a32 / 32 % 128) * 16 bytes into dtag. */
+    tcg_gen_shri_i32(off, a32, 1);
+    tcg_gen_andi_i32(off, off, (ARM_CACHE_SETS - 1) * ARM_CACHE_WAYS * 4);
+    tcg_gen_ext_i32_ptr(ptr, off);
+    tcg_gen_add_ptr(ptr, ptr, tcg_env);
+    tcg_gen_ld_i32(tag, ptr, offsetof(CPUARMState, cachesim.dtag));
+    tcg_gen_andi_i32(want, a32, ~(ARM_CACHE_LINE - 1));
+    if (store) {
+        tcg_gen_ori_i32(want, want, ARM_CACHE_VALID | ARM_CACHE_WB);
+        tcg_gen_andi_i32(off, tag, ~ARM_CACHE_DIRTY);
+        tcg_gen_brcond_i32(TCG_COND_NE, off, want, miss);
+        tcg_gen_ori_i32(tag, tag, ARM_CACHE_DIRTY);
+        tcg_gen_st_i32(tag, ptr, offsetof(CPUARMState, cachesim.dtag));
+        tcg_gen_br(done);
+    } else {
+        tcg_gen_ori_i32(want, want, ARM_CACHE_VALID);
+        tcg_gen_andi_i32(off, tag, ~(ARM_CACHE_DIRTY | ARM_CACHE_WB));
+        tcg_gen_brcond_i32(TCG_COND_EQ, off, want, done);
+    }
+    gen_set_label(miss);
+    gen_helper_cache_data(tcg_env, a32,
+                          tcg_constant_i32(index | (store ? 0x100 : 0)));
+    gen_set_label(done);
+}
+
+/*
+ * The same for code, once at the start of a TB and once for each 32-byte line
+ * it runs into. The TB may run at another virtual address than the one it was
+ * translated at (CF_PCREL), so the address is the PC at run time.
+ */
+static void gen_cache_insn(DisasContext *s, uint32_t pc)
+{
+    TCGv_i32 vpc, off, tag;
+    TCGv_ptr ptr;
+    TCGLabel *hit;
+
+    if (!arm_cache_model.enabled ||
+        (s->base.num_insns != 1 && pc % ARM_CACHE_LINE)) {
+        return;
+    }
+    vpc = tcg_temp_new_i32();
+    off = tcg_temp_new_i32();
+    tag = tcg_temp_new_i32();
+    ptr = tcg_temp_new_ptr();
+    hit = gen_new_label();
+    gen_pc_plus_diff(s, vpc, 0);
+    tcg_gen_shri_i32(off, vpc, 1);
+    tcg_gen_andi_i32(off, off, (ARM_CACHE_SETS - 1) * ARM_CACHE_WAYS * 4);
+    tcg_gen_ext_i32_ptr(ptr, off);
+    tcg_gen_add_ptr(ptr, ptr, tcg_env);
+    tcg_gen_ld_i32(tag, ptr, offsetof(CPUARMState, cachesim.itag));
+    tcg_gen_andi_i32(off, vpc, ~(ARM_CACHE_LINE - 1));
+    tcg_gen_ori_i32(off, off, ARM_CACHE_VALID);
+    tcg_gen_brcond_i32(TCG_COND_EQ, tag, off, hit);
+    gen_helper_cache_insn(tcg_env, vpc, tcg_constant_i32(get_mem_index(s)));
+    gen_set_label(hit);
+}
+
+/*
  * Internal routines are used for NEON cases where the endianness
  * and/or alignment has already been taken into account and manipulated.
  */
@@ -941,13 +1062,19 @@ void gen_aa32_ld_internal_i32(DisasContext *s, TCGv_i32 val,
                               TCGv_i32 a32, int index, MemOp opc)
 {
     TCGv addr = gen_aa32_addr(s, a32, opc);
+    gen_cache_data(s, a32, index, false);
     tcg_gen_qemu_ld_i32(val, addr, index, opc);
+    /* After the load: a device read mid-TB is run again on its own first. */
+    if (!s->cache_multiple) {
+        gen_cache_cycles(s, arm_cache_model.load);
+    }
 }
 
 void gen_aa32_st_internal_i32(DisasContext *s, TCGv_i32 val,
                               TCGv_i32 a32, int index, MemOp opc)
 {
     TCGv addr = gen_aa32_addr(s, a32, opc);
+    gen_cache_data(s, a32, index, true);
     tcg_gen_qemu_st_i32(val, addr, index, opc);
 }
 
@@ -956,7 +1083,10 @@ void gen_aa32_ld_internal_i64(DisasContext *s, TCGv_i64 val,
 {
     TCGv addr = gen_aa32_addr(s, a32, opc);
 
+    gen_cache_data(s, a32, index, false);
+
     tcg_gen_qemu_ld_i64(val, addr, index, opc);
+    gen_cache_cycles(s, arm_cache_model.load);
 
     /* Not needed for user-mode BE32, where we use MO_BE instead.  */
     if (!IS_USER_ONLY && s->sctlr_b && (opc & MO_SIZE) == MO_64) {
@@ -968,6 +1098,8 @@ void gen_aa32_st_internal_i64(DisasContext *s, TCGv_i64 val,
                               TCGv_i32 a32, int index, MemOp opc)
 {
     TCGv addr = gen_aa32_addr(s, a32, opc);
+
+    gen_cache_data(s, a32, index, true);
 
     /* Not needed for user-mode BE32, where we use MO_BE instead.  */
     if (!IS_USER_ONLY && s->sctlr_b && (opc & MO_SIZE) == MO_64) {
@@ -2604,6 +2736,7 @@ static void gen_jmp_tb(DisasContext *s, target_long diff, int tbno)
 
 static inline void gen_jmp(DisasContext *s, target_long diff)
 {
+    gen_cache_branch(s);
     gen_jmp_tb(s, diff, 0);
 }
 
@@ -7899,6 +8032,7 @@ static bool op_stm(DisasContext *s, arg_ldst_block *a)
 
     list = a->list;
     n = ctpop16(list);
+    gen_cache_cycles(s, MAX(n - 1, 0) * arm_cache_model.multiple);
     /*
      * This is UNPREDICTABLE for n < 1 in all encodings, and we choose
      * to UNDEF. In the T32 STM encoding n == 1 is also UNPREDICTABLE,
@@ -7984,6 +8118,7 @@ static bool do_ldm(DisasContext *s, arg_ldst_block *a)
 
     list = a->list;
     n = ctpop16(list);
+    gen_cache_cycles(s, MAX(n - 1, 0) * arm_cache_model.multiple);
     /*
      * This is UNPREDICTABLE for n < 1 in all encodings, and we choose
      * to UNDEF. In the T32 LDM encoding n == 1 is also UNPREDICTABLE,
@@ -7995,6 +8130,7 @@ static bool do_ldm(DisasContext *s, arg_ldst_block *a)
         unallocated_encoding(s);
         return true;
     }
+    s->cache_multiple = true;
 
     s->eci_handled = true;
 
@@ -8043,6 +8179,7 @@ static bool do_ldm(DisasContext *s, arg_ldst_block *a)
         s->base.is_jmp = DISAS_EXIT;
     }
     clear_eci_state(s);
+    s->cache_multiple = false;
     return true;
 }
 
@@ -9356,6 +9493,7 @@ static void arm_tr_translate_insn(DisasContextBase *dcbase, CPUState *cpu)
     }
 
     dc->pc_curr = pc;
+    gen_cache_insn(dc, pc);
     insn = arm_ldl_code(env, &dc->base, pc, dc->sctlr_b);
     dc->insn = insn;
     dc->base.pc_next = pc + 4;
@@ -9433,6 +9571,7 @@ static void thumb_tr_translate_insn(DisasContextBase *dcbase, CPUState *cpu)
     }
 
     dc->pc_curr = pc;
+    gen_cache_insn(dc, pc);
     insn = arm_lduw_code(env, &dc->base, pc, dc->sctlr_b);
     is_16bit = thumb_insn_is_16bit(dc, dc->base.pc_next, insn);
     pc += 2;

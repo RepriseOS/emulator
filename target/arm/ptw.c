@@ -1037,6 +1037,15 @@ static bool get_phys_addr_v5(CPUARMState *env, S1Translate *ptw,
         goto do_fault;
     }
     result->f.phys_addr = phys_addr;
+    /*
+     * C and B are bits 3:2 of every v5 descriptor. Recorded as the MAIR
+     * attribute they amount to, for the cache model: write-back,
+     * write-through, non-cacheable (buffered) or device.
+     */
+    {
+        static const uint8_t cb_attrs[4] = { 0x00, 0x44, 0xaa, 0xff };
+        result->cacheattrs.attrs = cb_attrs[(desc >> 2) & 3];
+    }
     return false;
 do_fault:
     fi->domain = domain;
@@ -1205,6 +1214,16 @@ static bool get_phys_addr_v6(CPUARMState *env, S1Translate *ptw,
         result->f.attrs.space = ARMSS_NonSecure;
     }
     result->f.phys_addr = phys_addr;
+    /*
+     * C and B are bits 3:2 of the section or page descriptor, recorded for
+     * the cache model as in get_phys_addr_v5 on cores before v7 (TEX is not
+     * looked at). An ARM926 walks here when its OS sets SCTLR bit 23, as
+     * Apple's retailOS does.
+     */
+    if (!arm_feature(env, ARM_FEATURE_V7)) {
+        static const uint8_t cb_attrs[4] = { 0x00, 0x44, 0xaa, 0xff };
+        result->cacheattrs.attrs = cb_attrs[(desc >> 2) & 3];
+    }
     return false;
 do_fault:
     fi->domain = domain;

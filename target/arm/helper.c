@@ -646,6 +646,14 @@ static const ARMCPRegInfo cp_reginfo[] = {
       .resetvalue = 0, .writefn = contextidr_write, .raw_writefn = raw_write, },
 };
 
+static void cachemaint_write(CPUARMState *env, const ARMCPRegInfo *ri,
+                             uint64_t value)
+{
+#ifdef CONFIG_TCG
+    arm_cache_model_maint(env, ri->crm, ri->opc2, value);
+#endif
+}
+
 static const ARMCPRegInfo not_v8_cp_reginfo[] = {
     /*
      * NB: Some of these registers exist in v8 but with more precise
@@ -670,10 +678,14 @@ static const ARMCPRegInfo not_v8_cp_reginfo[] = {
       .opc1 = CP_ANY, .opc2 = CP_ANY, .access = PL1_RW, .type = ARM_CP_NOP },
     { .name = "TLB_LOCKDOWN", .cp = 15, .crn = 10, .crm = 8,
       .opc1 = CP_ANY, .opc2 = CP_ANY, .access = PL1_RW, .type = ARM_CP_NOP },
-    /* Cache maintenance ops; some of this space may be overridden later. */
+    /*
+     * Cache maintenance ops; some of this space may be overridden later.
+     * They only matter to the cache timing model.
+     */
     { .name = "CACHEMAINT", .cp = 15, .crn = 7, .crm = CP_ANY,
       .opc1 = 0, .opc2 = CP_ANY, .access = PL1_W,
-      .type = ARM_CP_NOP | ARM_CP_OVERRIDE },
+      .type = ARM_CP_NO_RAW | ARM_CP_OVERRIDE | ARM_CP_SUPPRESS_TB_END,
+      .writefn = cachemaint_write },
 };
 
 static const ARMCPRegInfo not_v6_cp_reginfo[] = {
@@ -4437,17 +4449,30 @@ static const ARMCPRegInfo cache_block_ops_cp_reginfo[] = {
       .access = PL1_W, .type = ARM_CP_NOP | ARM_CP_64BIT },
 };
 
+/*
+ * Test and clean (and invalidate) the whole D-cache at once for the cache
+ * timing model, and report it clean.
+ */
+static uint64_t cache_test_clean_read(CPUARMState *env,
+                                      const ARMCPRegInfo *ri)
+{
+#ifdef CONFIG_TCG
+    arm_cache_model_maint(env, ri->crm, 0, 0);
+#endif
+    return 1 << 30;
+}
+
 static const ARMCPRegInfo cache_test_clean_cp_reginfo[] = {
     /*
      * The cache test-and-clean instructions always return (1 << 30)
      * to indicate that there are no dirty cache lines.
      */
     { .name = "TC_DCACHE", .cp = 15, .crn = 7, .crm = 10, .opc1 = 0, .opc2 = 3,
-      .access = PL0_R, .type = ARM_CP_CONST | ARM_CP_NO_RAW,
-      .resetvalue = (1 << 30) },
+      .access = PL0_R, .type = ARM_CP_NO_RAW,
+      .readfn = cache_test_clean_read },
     { .name = "TCI_DCACHE", .cp = 15, .crn = 7, .crm = 14, .opc1 = 0, .opc2 = 3,
-      .access = PL0_R, .type = ARM_CP_CONST | ARM_CP_NO_RAW,
-      .resetvalue = (1 << 30) },
+      .access = PL0_R, .type = ARM_CP_NO_RAW,
+      .readfn = cache_test_clean_read },
 };
 
 static const ARMCPRegInfo strongarm_cp_reginfo[] = {

@@ -58,6 +58,8 @@ typedef struct DisasContext {
      */
     bool eci_handled;
     int sctlr_b;
+    /* Inside LDM: the cache timing model charges its registers already. */
+    bool cache_multiple;
     MemOp be_data;
 #if !defined(CONFIG_USER_ONLY)
     int user;
