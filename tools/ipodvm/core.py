@@ -812,7 +812,8 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
            wait=True, boot_timeout=180, elf=None, profile=None, fns=None, trace=False,
            timeline=None, signpost=False, heap=None, symbols=None, cwd=None,
            power='adapter', persist=False, battery=None, record_audio=False,
-           sysinfo=None, qemu_args=None, drive=None, cpu=None, cpu_mips=None):
+           sysinfo=None, qemu_args=None, drive=None, cpu=None, cpu_mips=None,
+           tasks=None, task_entries=None):
     """Start a VM; with `wait`, return once the first screen is stable."""
     cwd = Path(cwd or Path.cwd())
     firmware = Path(firmware).expanduser().resolve()
@@ -918,6 +919,10 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
         symbols = Path(symbols).expanduser().resolve()
         if not symbols.is_file():
             raise Failure(f'{symbols} not found')
+    if tasks is not None:
+        tasks = Path(tasks).expanduser().resolve()
+        if not tasks.is_file():
+            raise Failure(f'{tasks} not found')
     if profile is not None or fns or hooks:
         entries = profile_symbols(elf, profile, fns, image, base, file_offset)
         ensure_plugin()
@@ -938,6 +943,10 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
             plugin.append(f'timeline={timeline}')
         if signpost:
             plugin.append('signpost=on')
+        if tasks:
+            plugin.append(f'tasks={tasks}')
+        for spec in task_entries or []:
+            plugin.append(f'entry={spec}')
         command += ['-plugin', ','.join(plugin)]
         profiling = {'functions': len(entries), 'heap_hooks': len(hooks),
                      'elf': str(Path(elf).resolve()) if elf else None,
@@ -1699,6 +1708,18 @@ def debug_break(name, points, keys=None, timeout=60.0, dumps=None, stack=64, hit
 
 # ---- profiling --------------------------------------------------------------
 
+def fn_specs(fns, fn_file=None):
+    """`--fn` specs plus the `0xADDR NAME` lines of a file, as 0xADDR:NAME specs."""
+    specs = list(fns or [])
+    if fn_file:
+        for line in Path(fn_file).expanduser().read_text().splitlines():
+            parts = line.split(None, 1)
+            if not parts or parts[0].startswith('#'):
+                continue
+            specs.append(f'{parts[0]}:{parts[1].strip() if len(parts) > 1 else parts[0]}')
+    return specs or None
+
+
 def profile_send(run, *lines):
     ctl = run / 'profile.ctl'
     if not ctl.exists():
@@ -1832,6 +1853,50 @@ def profile_control(name, action):
         raise Failure(f'unknown profiler action {action!r}')
     profile_send(run_dir(name), action)
     return {'name': name, 'queued': action}
+
+
+# Stock 2.0.5 kernel: the task table (Kernel_tasks, KernelTask records), its count, the
+# kernel stack the idle task and kernel services run on, and the IRQ dispatcher.
+KERNEL_TASKS_2_0_5 = dict(count=0x22008af8, table=0x08a2cbc8, record=0x34, entry=0xc,
+                          stack=0x14, stack_bytes=0x18, number=0x20, priority=0x24,
+                          thread=0x2c, thread_name=0xc, kernel_stack=(0x08b3afb0, 0x200),
+                          irq_entry=0x22003080)
+
+
+def profile_tasks(name, output=None):
+    """Read the guest's task table, write a task file and hand it to the profiler.
+
+    Each task's stack range and name (its thread's name, else task<number>), the kernel
+    stack as `kernel` and the IRQ dispatcher as the `irq` entry. The profiler then
+    charges instructions to the task whose stack they run on."""
+    k = KERNEL_TASKS_2_0_5
+    run = run_dir(name)
+    with GDB(run) as gdb:
+        count, = struct.unpack('<I', gdb.read(k['count'], 4))
+        table = gdb.read(k['table'], count * k['record'])
+        rows = []
+        for i in range(count):
+            r = table[i * k['record']:(i + 1) * k['record']]
+            stack, size, number, priority, thread = (
+                struct.unpack_from('<I', r, k[f])[0]
+                for f in ('stack', 'stack_bytes', 'number', 'priority', 'thread'))
+            if not stack or not size:
+                continue
+            label = ''
+            if thread:
+                label = gdb.read(thread + k['thread_name'], 16).split(b'\0')[0].decode(
+                    'latin-1', 'replace').strip()
+            rows.append((stack, stack + size, label or f'task{number}', priority))
+    lines = [f'{lo:#010x} {hi:#010x} {label}' for lo, hi, label, _ in rows]
+    base, size = k['kernel_stack']
+    lines.append(f'{base:#010x} {base + size:#010x} kernel')
+    lines.append(f'entry {k["irq_entry"]:#010x} irq')
+    path = Path(output) if output else run / 'profile.tasks'
+    path.write_text(''.join(line + '\n' for line in lines))
+    profile_send(run, f'tasks {path}')
+    return {'name': name, 'tasks': [dict(stack=f'{lo:#010x}-{hi:#010x}', name=label,
+                                         priority=priority) for lo, hi, label, priority in rows],
+            'file': str(path)}
 
 
 def profile_dump(name, output=None):

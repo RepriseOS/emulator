@@ -350,6 +350,30 @@ until that stock function is also watched with `--fn`. Hooks entered by a
 patched branch (stale LR, resume through `ldr pc`) never return to their
 caller and appear only as unclosed.
 
+`--fn-file PATH` adds functions from a file, one `0xADDR NAME` per line.
+
+### Tasks
+
+```sh
+ipodvm launch … --fn … --task-entry 0x22003080:irq   # 2.0.5 IRQ_Entry
+ipodvm profile tasks               # once the guest has booted
+```
+
+Without task information, the instructions of an interrupt handler or of
+another RTXC task that preempts a watched call are charged to that call.
+`profile tasks` reads the stock 2.0.5 kernel's task table, writes
+`profile.tasks` in the run directory (stack ranges and thread names, the
+kernel stack as `kernel`) and hands it to the plugin. From then on the plugin
+keeps one call stack per task and charges each instruction to the task whose
+stack SP is in; the dump and the report gain a per-task table (`insns`,
+`switches`). A task switch is noticed at the instruction after one that
+loads SP, returns from an exception, writes CPSR or enters a supervisor
+call. An exception entry named with `--task-entry` (or an `entry` line in a
+task file passed with `--tasks`) names the stack it runs on; `profile tasks`
+writes the IRQ entry too, but entries only take effect for code translated
+after they are known, so pass `--task-entry` at launch. A stack no range
+lists appears as `stack@0x…`.
+
 `--trace` writes `<summary>.trace.json` in Chrome trace format for
 <https://ui.perfetto.dev>; `--timeline insns` puts instructions on the time
 axis (1 µs = 1 instruction) instead of host time.

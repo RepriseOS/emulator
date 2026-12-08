@@ -17,7 +17,8 @@
  * not model caches, wait states, or the cost of individual instructions. Use
  * them to compare two versions of the same code under the same input; take
  * absolute timings on the device. Interrupts and other RTXC tasks that run
- * while a call is open are included in that call's cost.
+ * while a call is open are included in that call's cost unless task stacks
+ * are given (tasks=, below).
  *
  * HOW CALLS ARE MATCHED. Every TB gets one exec callback. When a TB starts at
  * a watched entry, the callback reads LR and SP (authoritative only at a TB
@@ -82,6 +83,23 @@
  *                   where each field names an argument register r0-r12;
  *                   HEAP (optional) identifies the heap instance
  *   heaps=PATH      heap hooks, one "0xADDR KIND NAME" per line
+ *   tasks=PATH      task stacks, one "0xLO 0xHI NAME" per line, and exception
+ *                   entries as "entry 0xADDR NAME"; also the control command
+ *                   "tasks PATH" once the guest has created its tasks
+ *   entry=0xADDR:NAME
+ *                   add one exception entry (repeatable)
+ *
+ * TASKS. The running task is the one whose stack SP is in. Each task keeps
+ * its own frame stack, so a call open on one task is not charged with the
+ * instructions another task or an interrupt handler runs while it is
+ * preempted; those go to the task or handler they ran on. SP is read at the
+ * TB after one that can move onto another stack (a load or move into SP, an
+ * exception return, an MSR to CPSR, a supervisor call) and at an exception
+ * entry. A stack outside every listed range gets a window around the first
+ * SP seen there, named after the exception entry that led to it or after its
+ * address. The dump lists each task's instructions and switches while
+ * recording. Without a task file everything runs on one unnamed stack and
+ * the counts are as before.
  *
  * At least one of syms=, fn=, heap= or heaps= must name an address.
  *
@@ -154,7 +172,7 @@ typedef struct {
     guint64 start;              /* host ns or instruction count */
     guint64 dur;
     guint64 incl;
-    unsigned depth;
+    unsigned level;
 } Event;
 
 typedef enum { HEAP_ALLOC, HEAP_FREE, HEAP_REALLOC } HeapKind;
@@ -196,13 +214,27 @@ typedef struct {
 typedef struct {
     Func *func;                 /* NULL: heap hook only */
     HeapHook *hook;             /* NULL: watched function only */
+    const char *entry;          /* an exception entry: the stack it runs on */
     uint32_t addr;
     unsigned n_insns;
+    bool loads_sp;
 } EntryTB;
 
+typedef struct {                /* an RTXC task, or another stack code runs on */
+    char *name;
+    uint32_t lo, hi;            /* its stack, hi exclusive */
+    Frame stack[MAX_DEPTH];
+    unsigned depth;
+    guint64 insns;              /* executed on it while recording */
+    guint64 switches;           /* times it became the running task while recording */
+} Task;
+
 static GHashTable *funcs;       /* addr -> Func* */
-static Frame stack[MAX_DEPTH];
-static unsigned depth;
+static GPtrArray *tasks;        /* Task*, listed stacks first, then stacks met at run time */
+static Task *cur;               /* the task whose stack SP is in */
+static Task boot_task = { .name = "boot" };
+static bool sp_check;           /* an instruction loaded SP: map the next TB's SP to a task */
+static GHashTable *entries;     /* exception entry addr -> name of the stack it runs on */
 static guint64 icount;          /* instructions executed before the current TB */
 static guint64 record_icount;   /* instructions executed while recording */
 static guint64 record_host_ns;  /* host time spent recording */
@@ -314,12 +346,12 @@ static void signpost_end(Frame *fr, guint64 incl, bool closed)
  */
 static void credit_heap(unsigned k)
 {
-    Frame *fr = &stack[k];
+    Frame *fr = &cur->stack[k];
     guint64 alloc_incl = fr->alloc_bytes + fr->alloc_child;
     guint64 freed_incl = fr->freed_bytes + fr->freed_child;
     if (k > 0) {
-        stack[k - 1].alloc_child += alloc_incl;
-        stack[k - 1].freed_child += freed_incl;
+        cur->stack[k - 1].alloc_child += alloc_incl;
+        cur->stack[k - 1].freed_child += freed_incl;
     }
     if (fr->valid && recording) {
         Func *f = fr->func;
@@ -332,12 +364,12 @@ static void credit_heap(unsigned k)
     }
 }
 
-/* Drop stack[k] without a return; its watched callees' cost stays with its caller. */
+/* Drop cur->stack[k] without a return; its watched callees' cost stays with its caller. */
 static void discard(unsigned k)
 {
-    Frame *fr = &stack[k];
+    Frame *fr = &cur->stack[k];
     if (k > 0) {
-        stack[k - 1].child += fr->child;
+        cur->stack[k - 1].child += fr->child;
     }
     credit_heap(k);
     if (fr->valid && recording) {
@@ -348,11 +380,11 @@ static void discard(unsigned k)
 
 static void close_frame(unsigned k, guint64 now)
 {
-    Frame *fr = &stack[k];
+    Frame *fr = &cur->stack[k];
     guint64 incl = icount - fr->insn_start;
 
     if (k > 0) {
-        stack[k - 1].child += incl;
+        cur->stack[k - 1].child += incl;
     }
     credit_heap(k);
     if (!fr->valid || !recording) {
@@ -387,26 +419,26 @@ static void check_return(uint32_t pc)
     uint32_t sp = 0;
     bool have_sp = false;
 
-    for (unsigned k = depth; k-- > 0;) {
-        if (stack[k].ret != pc) {
+    for (unsigned k = cur->depth; k-- > 0;) {
+        if (cur->stack[k].ret != pc) {
             continue;
         }
         if (!have_sp) {
             sp = read_reg32(REG_SP);
             have_sp = true;
         }
-        if (stack[k].sp != sp) {
+        if (cur->stack[k].sp != sp) {
             continue;
         }
-        while (depth > k + 1) {
-            discard(--depth);
+        while (cur->depth > k + 1) {
+            discard(--cur->depth);
         }
         guint64 now = host_now();
         close_frame(k, now);
-        depth = k;
+        cur->depth = k;
         /* Tail calls (veneers, b-to-function) share the caller's LR and SP. */
-        while (depth && stack[depth - 1].ret == pc && stack[depth - 1].sp == sp) {
-            close_frame(--depth, now);
+        while (cur->depth && cur->stack[cur->depth - 1].ret == pc && cur->stack[cur->depth - 1].sp == sp) {
+            close_frame(--cur->depth, now);
         }
         return;
     }
@@ -415,8 +447,8 @@ static void check_return(uint32_t pc)
 static void remove_frame(unsigned k)
 {
     discard(k);
-    memmove(&stack[k], &stack[k + 1], sizeof(Frame) * (depth - k - 1));
-    depth--;
+    memmove(&cur->stack[k], &cur->stack[k + 1], sizeof(Frame) * (cur->depth - k - 1));
+    cur->depth--;
 }
 
 static void push_frame(Func *f)
@@ -430,18 +462,18 @@ static void push_frame(Func *f)
      * by a patched branch (stale LR, never returns to it). Recursion runs at a
      * deeper SP. Frames opened above it since then can no longer return.
      */
-    for (unsigned k = depth; k-- > 0;) {
-        if (stack[k].func == f && stack[k].ret == ret && stack[k].sp == sp) {
-            while (depth > k + 1) {
-                discard(--depth);
+    for (unsigned k = cur->depth; k-- > 0;) {
+        if (cur->stack[k].func == f && cur->stack[k].ret == ret && cur->stack[k].sp == sp) {
+            while (cur->depth > k + 1) {
+                discard(--cur->depth);
             }
             return;
         }
     }
-    if (depth == MAX_DEPTH) {
+    if (cur->depth == MAX_DEPTH) {
         remove_frame(0);
     }
-    Frame *fr = &stack[depth++];
+    Frame *fr = &cur->stack[cur->depth++];
     fr->func = f;
     fr->ret = ret;
     fr->sp = sp;
@@ -459,6 +491,147 @@ static void push_frame(Func *f)
                                    "%{public}s", f->name);
     }
 #endif
+}
+
+/* ---- tasks ------------------------------------------------------------ */
+
+/* Listed stacks go in front of the windows guessed at run time, so they win the lookup. */
+static Task *task_new(char *name, uint32_t lo, uint32_t hi, bool listed)
+{
+    Task *t = g_new0(Task, 1);
+    t->name = name;
+    t->lo = lo;
+    t->hi = hi;
+    if (listed) {
+        g_ptr_array_insert(tasks, 0, t);
+    } else {
+        g_ptr_array_add(tasks, t);
+    }
+    return t;
+}
+
+static Task *task_for_sp(uint32_t sp)
+{
+    for (guint i = 0; i < tasks->len; i++) {
+        Task *t = g_ptr_array_index(tasks, i);
+        if (sp >= t->lo && sp < t->hi) {
+            return t;
+        }
+    }
+    return NULL;
+}
+
+/*
+ * The running task is the one whose stack SP is in. A stack no task file
+ * lists gets a page-aligned 8 KiB window around the first SP seen in it,
+ * named after an exception entry when one led there.
+ */
+static void switch_task(const char *entry)
+{
+    uint32_t sp = read_reg32(REG_SP);
+    Task *t = task_for_sp(sp);
+    if (!t) {
+        uint32_t lo = (sp & ~0xfffu) - 0x1000, hi = (sp | 0xfff) + 1;
+        char *name = entry ? g_strdup(entry) : g_strdup_printf("stack@0x%08" PRIx32, lo);
+        t = task_new(name, lo, hi, false);
+    }
+    if (t != cur) {
+        cur = t;
+        if (recording) {
+            t->switches++;
+        }
+    }
+}
+
+/* Task file: "0xLO 0xHI NAME" stack ranges and "entry 0xADDR NAME" exception entries. */
+static bool load_tasks(const char *path)
+{
+    char *text;
+    GError *error = NULL;
+    if (!g_file_get_contents(path, &text, NULL, &error)) {
+        fprintf(stderr, "funcprof: %s\n", error->message);
+        g_error_free(error);
+        return false;
+    }
+    char **lines = g_strsplit(text, "\n", -1);
+    for (char **line = lines; *line; line++) {
+        char *s = g_strstrip(*line);
+        if (!*s || *s == '#') {
+            continue;
+        }
+        char **f = g_strsplit_set(s, " \t", 3);
+        if (f[0] && f[1] && f[2] && g_str_equal(f[0], "entry")) {
+            g_hash_table_insert(entries, GUINT_TO_POINTER((uint32_t)g_ascii_strtoull(f[1], NULL, 0)),
+                                g_strdup(g_strstrip(f[2])));
+        } else if (f[0] && f[1] && f[2]) {
+            uint32_t lo = (uint32_t)g_ascii_strtoull(f[0], NULL, 0);
+            uint32_t hi = (uint32_t)g_ascii_strtoull(f[1], NULL, 0);
+            if (hi > lo) {
+                task_new(g_strdup(g_strstrip(f[2])), lo, hi, true);
+            }
+        }
+        g_strfreev(f);
+    }
+    g_strfreev(lines);
+    g_free(text);
+    sp_check = true;
+    return true;
+}
+
+/*
+ * 1 when the instruction can move execution onto another stack: a load or
+ * move into SP, an LDM with SP in its list, an exception return (LDM ^ with
+ * PC, or a flag-setting data-processing write to PC), an MSR to CPSR (a
+ * mode change banks SP) or a supervisor call. Ordinary pushes, pops and
+ * stack-frame adds are not flagged. ARM926: no Thumb-2.
+ */
+static bool loads_sp(const struct qemu_plugin_insn *insn)
+{
+    const uint8_t *d = qemu_plugin_insn_data(insn);
+    size_t size = qemu_plugin_insn_size(insn);
+    if (size == 2) {
+        uint16_t w = (uint16_t)(d[0] | d[1] << 8);
+        return (w & 0xff87) == 0x4685 || (w & 0xff00) == 0xdf00;   /* mov sp, rX; svc */
+    }
+    if (size != 4) {
+        return false;
+    }
+    uint32_t w = (uint32_t)d[0] | (uint32_t)d[1] << 8 | (uint32_t)d[2] << 16 | (uint32_t)d[3] << 24;
+    if ((w & 0x0f000000) == 0x0f000000) {
+        return true;                                            /* svc */
+    }
+    if ((w & 0x0e000000) == 0x08000000) {                       /* ldm, stm */
+        if (!(w & 0x00100000)) {
+            return false;
+        }
+        return (w & 0x2000) || ((w & 0x8000) && (w & 0x00400000));
+    }
+    if ((w & 0x0c000000) == 0x04000000) {                       /* ldr, str */
+        return (w & 0x00100000) && ((w >> 12) & 15) == 13;
+    }
+    if ((w & 0x0c000000) == 0) {                                /* data processing, msr */
+        if ((w & 0x0fb0f000) == 0x0120f000 || (w & 0x0fb0f000) == 0x0320f000) {
+            return true;
+        }
+        uint32_t rd = (w >> 12) & 15, op = (w >> 21) & 15;
+        if (rd == 15 && (w & 0x00100000)) {
+            return true;
+        }
+        if (rd == 13 && op == 13 && !(w & 0x02000000)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool tb_loads_sp(struct qemu_plugin_tb *tb, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (loads_sp(qemu_plugin_tb_get_insn(tb, i))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /* ---- heap ------------------------------------------------------------- */
@@ -499,9 +672,9 @@ static void release_block(uint32_t ptr, Block *b, bool counted)
         heap_total.freed_bytes += b->size;
         h->frees++;
         h->freed_bytes += b->size;
-        if (depth) {
-            stack[depth - 1].frees++;
-            stack[depth - 1].freed_bytes += b->size;
+        if (cur->depth) {
+            cur->stack[cur->depth - 1].frees++;
+            cur->stack[cur->depth - 1].freed_bytes += b->size;
         }
     }
     g_hash_table_remove(blocks, GUINT_TO_POINTER(ptr));
@@ -569,9 +742,9 @@ static void heap_alloc_done(const HeapCall *c, uint32_t ptr)
     heap_total.bytes += c->size;
     h->allocs++;
     h->bytes += c->size;
-    if (depth) {
-        stack[depth - 1].allocs++;
-        stack[depth - 1].alloc_bytes += c->size;
+    if (cur->depth) {
+        cur->stack[cur->depth - 1].allocs++;
+        cur->stack[cur->depth - 1].alloc_bytes += c->size;
     }
 }
 
@@ -889,15 +1062,21 @@ static void write_trace(const char *path)
         json_string(t, e->func->name);
         g_string_append_printf(t, ", \"ts\": %.3f, \"dur\": %.3f, "
                                "\"args\": {\"insns\": %" PRIu64
-                               ", \"depth\": %u}}",
+                               ", \"cur->depth\": %u}}",
                                (e->start - base) * scale, e->dur * scale,
-                               e->incl, e->depth);
+                               e->incl, e->level);
     }
     g_string_append(t, "\n]}\n");
     char *trace_path = g_strdup_printf("%s.trace.json", path);
     write_atomic(trace_path, t);
     g_free(trace_path);
     g_string_free(t, true);
+}
+
+static gint by_task_insns(gconstpointer a, gconstpointer b)
+{
+    const Task *x = *(Task *const *)a, *y = *(Task *const *)b;
+    return x->insns < y->insns ? 1 : x->insns > y->insns ? -1 : 0;
 }
 
 static void dump(const char *path)
@@ -916,11 +1095,11 @@ static void dump(const char *path)
     g_string_append_printf(s, "  \"insns\": %" PRIu64 ",\n", record_icount);
     g_string_append_printf(s, "  \"host_ns\": %" PRIu64 ",\n", host);
     g_string_append(s, "  \"open_frames\": [");
-    for (unsigned k = 0; k < depth; k++) {
+    for (unsigned k = 0; k < cur->depth; k++) {
         g_string_append(s, k ? ", {\"name\": " : "{\"name\": ");
-        json_string(s, stack[k].func->name);
+        json_string(s, cur->stack[k].func->name);
         g_string_append_printf(s, ", \"ret\": \"0x%08" PRIx32 "\", \"sp\": \"0x%08"
-                               PRIx32 "\"}", stack[k].ret, stack[k].sp);
+                               PRIx32 "\"}", cur->stack[k].ret, cur->stack[k].sp);
     }
     g_string_append(s, "],\n");
     g_string_append_printf(s, "  \"events\": %u,\n",
@@ -929,6 +1108,29 @@ static void dump(const char *path)
                            events_dropped);
     if (g_hash_table_size(heap_hooks)) {
         dump_heap(s);
+    }
+    if (tasks->len) {
+        GPtrArray *ts = g_ptr_array_copy(tasks, NULL, NULL);
+        g_ptr_array_add(ts, &boot_task);
+        g_ptr_array_sort(ts, by_task_insns);
+        g_string_append(s, "  \"tasks\": [");
+        bool first_task = true;
+        for (guint i = 0; i < ts->len; i++) {
+            Task *t = g_ptr_array_index(ts, i);
+            if (!t->insns && !t->switches) {
+                continue;
+            }
+            g_string_append(s, first_task ? "\n    {" : ",\n    {");
+            first_task = false;
+            g_string_append(s, "\"name\": ");
+            json_string(s, t->name);
+            g_string_append_printf(s, ", \"stack\": \"0x%08" PRIx32 "-0x%08" PRIx32 "\", "
+                                   "\"insns\": %" PRIu64 ", \"switches\": %" PRIu64
+                                   ", \"current\": %s}", t->lo, t->hi, t->insns,
+                                   t->switches, t == cur ? "true" : "false");
+        }
+        g_string_append(s, "\n  ],\n");
+        g_ptr_array_free(ts, true);
     }
     g_string_append(s, "  \"functions\": [");
     bool first = true;
@@ -1006,9 +1208,17 @@ static void reset(void)
     heap_total.peak_bytes = heap_total.live_bytes;
     heap_failed = heap_untracked = heap_replaced = heap_dropped = 0;
     heap_epoch++;
-    for (unsigned k = 0; k < depth; k++) {
-        stack[k].valid = false;
+    for (guint i = 0; i < tasks->len; i++) {
+        Task *t = g_ptr_array_index(tasks, i);
+        for (unsigned k = 0; k < t->depth; k++) {
+            t->stack[k].valid = false;
+        }
+        t->insns = t->switches = 0;
     }
+    for (unsigned k = 0; k < boot_task.depth; k++) {
+        boot_task.stack[k].valid = false;
+    }
+    boot_task.insns = boot_task.switches = 0;
     record_icount = 0;
     record_host_ns = 0;
     record_since = host_now();
@@ -1029,6 +1239,8 @@ static void run_command(char *line)
         set_recording(false);
     } else if (g_str_has_prefix(cmd, "dump ")) {
         dump(g_strstrip(cmd + 5));
+    } else if (g_str_has_prefix(cmd, "tasks ")) {
+        load_tasks(g_strstrip(cmd + 6));
     } else if (*cmd) {
         fprintf(stderr, "funcprof: unknown command '%s'\n", cmd);
     }
@@ -1071,11 +1283,26 @@ static inline void tb_common(uint32_t pc)
     if (g_atomic_int_get(&pending)) {
         drain_commands();
     }
+    if (sp_check) {
+        sp_check = false;
+        switch_task(NULL);
+    }
     if (n_heap_calls) {
         check_heap_return(pc);  /* first, so the caller's frame is still open */
     }
-    if (depth) {
+    if (cur->depth) {
         check_return(pc);
+    }
+}
+
+#define TB_LOADS_SP 0x80000000u /* in the packed instruction count */
+
+static inline void count(unsigned n)
+{
+    icount += n;
+    if (recording) {
+        record_icount += n;
+        cur->insns += n;
     }
 }
 
@@ -1086,9 +1313,9 @@ static void vcpu_tb_exec(unsigned int cpu_index, void *udata)
     unsigned n = (unsigned)(packed & 0xffffffffu);
 
     tb_common(pc);
-    icount += n;
-    if (recording) {
-        record_icount += n;
+    count(n & ~TB_LOADS_SP);
+    if (n & TB_LOADS_SP) {
+        sp_check = true;        /* SP changes in this TB: map it at the next one */
     }
 }
 
@@ -1096,6 +1323,10 @@ static void vcpu_entry_exec(unsigned int cpu_index, void *udata)
 {
     EntryTB *e = udata;
 
+    if (e->entry) {
+        switch_task(e->entry);  /* the exception already moved SP */
+        sp_check = false;
+    }
     tb_common(e->addr);
     if (e->hook) {
         heap_entry(e->hook);
@@ -1103,9 +1334,9 @@ static void vcpu_entry_exec(unsigned int cpu_index, void *udata)
     if (e->func) {
         push_frame(e->func);
     }
-    icount += e->n_insns;
-    if (recording) {
-        record_icount += e->n_insns;
+    count(e->n_insns);
+    if (e->loads_sp) {
+        sp_check = true;
     }
 }
 
@@ -1115,18 +1346,22 @@ static void vcpu_tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
     unsigned n = (unsigned)qemu_plugin_tb_n_insns(tb);
     Func *f = g_hash_table_lookup(funcs, GUINT_TO_POINTER(pc));
     HeapHook *h = g_hash_table_lookup(heap_hooks, GUINT_TO_POINTER(pc));
+    const char *entry = g_hash_table_lookup(entries, GUINT_TO_POINTER(pc));
+    bool sp = tb_loads_sp(tb, n);
 
-    if (f || h) {
+    if (f || h || entry) {
         /* One per translation of an entry TB; retranslations are rare. */
         EntryTB *e = g_new(EntryTB, 1);
         e->func = f;
         e->hook = h;
+        e->entry = entry;
         e->addr = pc;
         e->n_insns = n;
+        e->loads_sp = sp;
         qemu_plugin_register_vcpu_tb_exec_cb(tb, vcpu_entry_exec,
                                              QEMU_PLUGIN_CB_R_REGS, e);
     } else {
-        uint64_t packed = ((uint64_t)pc << 32) | n;
+        uint64_t packed = ((uint64_t)pc << 32) | n | (sp ? TB_LOADS_SP : 0);
         qemu_plugin_register_vcpu_tb_exec_cb(tb, vcpu_tb_exec,
                                              QEMU_PLUGIN_CB_R_REGS,
                                              (void *)(uintptr_t)packed);
@@ -1159,6 +1394,10 @@ QEMU_PLUGIN_EXPORT int qemu_plugin_install(qemu_plugin_id_t id,
     sites = g_hash_table_new(g_direct_hash, g_direct_equal);
     heaps = g_hash_table_new(g_direct_hash, g_direct_equal);
     reg_buf = g_byte_array_new();
+    tasks = g_ptr_array_new();
+    entries = g_hash_table_new(g_direct_hash, g_direct_equal);
+    cur = &boot_task;
+    sp_check = true;
     bool signpost_arg = false;
 
     for (int i = 0; i < argc; i++) {
@@ -1193,6 +1432,13 @@ QEMU_PLUGIN_EXPORT int qemu_plugin_install(qemu_plugin_id_t id,
             g_strfreev(parts);
         } else if (g_str_equal(key, "heaps")) {
             ok = load_heap_hooks(value);
+        } else if (g_str_equal(key, "tasks")) {
+            ok = load_tasks(value);
+        } else if (g_str_equal(key, "entry")) {
+            char **parts = g_strsplit(value, ":", 2);
+            g_hash_table_insert(entries, GUINT_TO_POINTER((uint32_t)g_ascii_strtoull(parts[0], NULL, 0)),
+                                g_strdup(parts[1] ? parts[1] : parts[0]));
+            g_strfreev(parts);
         } else {
             fprintf(stderr, "funcprof: unknown argument %s\n", argv[i]);
             ok = false;

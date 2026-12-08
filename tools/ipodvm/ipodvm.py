@@ -91,6 +91,11 @@ def show_profile(data, top, heap_only=False):
               f'{f["max"]:>11,} {f["host_ns"] / 1e6:>9.1f}{note}')
     print('incl counts watched and unwatched callees; self excludes watched callees only, '
           'so stock code a hook calls is part of its self')
+    if data.get('tasks'):
+        print(f'{"task":36} {"stack":>21} {"insns":>14} {"%":>6} {"switches":>9}')
+        for t in data['tasks'][:top]:
+            print(f'{t["name"][:36]:36} {t["stack"]:>21} {t["insns"]:>14,} '
+                  f'{100 * t["insns"] / total:>5.1f}% {t["switches"]:>9,}')
     if 'heap' in data:
         show_heap(data, top)
     if data.get('events_dropped'):
@@ -136,6 +141,10 @@ def show(command, data, args):
         for step in data['steps']:
             print(f'  {step}')
         show_screen(data)
+    elif command == 'profile' and 'tasks' in data and 'functions' not in data:
+        for t in data['tasks']:
+            print(f'  {t["stack"]}  {t["name"]}  priority {t["priority"]:#x}')
+        print(f'tasks   {data["file"]}')
     elif command == 'profile' and 'functions' in data:
         show_profile(data, args.top, args.action == 'heap')
     elif command == 'list':
@@ -240,12 +249,20 @@ def main():
                         '2.0.5 allocator, heap-hooks-2.0.5.txt)')
     p.add_argument('--symbols', metavar='FUNCTIONS_JSONL',
                    help='Ghidra functions.jsonl for naming stock-firmware allocation sites')
+    p.add_argument('--fn-file', metavar='PATH',
+                   help='more stock-firmware functions to profile, one `0xADDR NAME` per line')
+    p.add_argument('--tasks', metavar='PATH',
+                   help='task stacks for the profiler, as `profile tasks` writes them')
+    p.add_argument('--task-entry', action='append', metavar='0xADDR:NAME',
+                   help='an exception entry the profiler names a stack after (repeatable; '
+                        '`profile tasks` adds the 2.0.5 IRQ dispatcher itself)')
     p.set_defaults(func=lambda a: core.launch(
         a.name, a.firmware, a.disk, a.layout, a.title, a.headless, a.pause, not a.no_wait,
-        a.boot_timeout, a.elf, a.profile, a.fn, a.trace, a.timeline, a.signpost, a.heap,
-        a.symbols, power=a.power, persist=a.persist, battery=a.battery,
+        a.boot_timeout, a.elf, a.profile, core.fn_specs(a.fn, a.fn_file), a.trace, a.timeline,
+        a.signpost, a.heap, a.symbols, power=a.power, persist=a.persist, battery=a.battery,
         record_audio=a.record_audio, sysinfo=a.sysinfo, qemu_args=a.qemu_arg,
-        drive=a.drive, cpu=a.cpu, cpu_mips=a.cpu_mips))
+        drive=a.drive, cpu=a.cpu, cpu_mips=a.cpu_mips, tasks=a.tasks,
+        task_entries=a.task_entry))
 
     p = sub.add_parser('disk', help='clone a test disk and install theme packs')
     p.add_argument('--base', required=True, help='disk image to clone (never modified)')
@@ -397,8 +414,9 @@ def main():
     p.set_defaults(func=lambda a: core.prune(a.days, a.names, a.dry_run))
 
     p = named('profile', 'control the function and heap profiler')
-    p.add_argument('action', choices=['dump', 'heap', 'reset', 'start', 'stop', 'keys'],
-                   help='heap: dump and show only the heap section')
+    p.add_argument('action', choices=['dump', 'heap', 'reset', 'start', 'stop', 'keys', 'tasks'],
+                   help='heap: dump and show only the heap section; tasks: read the '
+                        'guest task table and charge instructions per task from now on')
     p.add_argument('keys', nargs='*', help='for `keys`: inputs to profile')
     p.add_argument('--settle', type=float, default=0,
                    help='for `keys`: extra run time after the last key before the dump')
@@ -412,6 +430,8 @@ def main():
             return core.profile_keys(a.name, a.keys, a.settle, a.out)
         if a.action in ('dump', 'heap'):
             return core.profile_dump(a.name, a.out)
+        if a.action == 'tasks':
+            return core.profile_tasks(a.name, a.out)
         return core.profile_control(a.name, a.action)
     p.set_defaults(func=run_profile)
 
