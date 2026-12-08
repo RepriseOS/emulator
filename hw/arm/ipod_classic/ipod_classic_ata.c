@@ -470,8 +470,12 @@ static uint64_t ipod_classic_ata_read(void *opaque, hwaddr offset,
          * by both drivers; what matters is that the result is latched where
          * ATA_PIO_RDATA will find it.
          */
-        if (s->held && (offset == S5L8702_ATA_PIO_CSD ||
-                        offset == S5L8702_ATA_PIO_DAD)) {
+        if ((offset == S5L8702_ATA_PIO_CSD || offset == S5L8702_ATA_PIO_DAD) &&
+            qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < s->wake_until) {
+            /* A booting bridge drives the wake status. */
+            s->rdata = s->wake_status;
+        } else if (s->held && (offset == S5L8702_ATA_PIO_CSD ||
+                               offset == S5L8702_ATA_PIO_DAD)) {
             /* The drive is still seeking or transferring. */
             s->rdata = BUSY_STAT;
         } else if (offset == S5L8702_ATA_PIO_DTR) {
@@ -526,6 +530,13 @@ static void ipod_classic_ata_write(void *opaque, hwaddr offset,
             s->held = false;
             ide_bus_reset(&s->bus);
             s->rdata_valid = false;
+            if (s->wake_ms > 0 && s->resets++ >= s->wake_skip) {
+                s->wake_until = now + (int64_t)s->wake_ms * SCALE_MS;
+                if (ata_trace()) {
+                    fprintf(stderr, "ATA TIME reset wake status=0x%02x "
+                            "for %dms\n", s->wake_status, s->wake_ms);
+                }
+            }
             if (spinup > 0) {
                 if (ata_trace()) {
                     fprintf(stderr, "ATA TIME reset spin-up busy=%" PRId64
@@ -583,7 +594,14 @@ static void ipod_classic_ata_write(void *opaque, hwaddr offset,
     case S5L8702_ATA_PIO_DVR:
     case S5L8702_ATA_PIO_CSD:
         /* Port 7 is the command register; the IDE core executes on write. */
-        if (offset == S5L8702_ATA_PIO_CSD && s->timing.enabled) {
+        if (offset == S5L8702_ATA_PIO_CSD &&
+            qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) < s->wake_until) {
+            /* A booting bridge drops the command. */
+            if (ata_trace()) {
+                fprintf(stderr, "ATA TIME cmd=0x%02x dropped while waking\n",
+                        (unsigned)value);
+            }
+        } else if (offset == S5L8702_ATA_PIO_CSD && s->timing.enabled) {
             ipod_classic_ata_timed_command(s, value);
         } else {
             ide_ioport_write(&s->bus, ata_ioport(offset), value);
@@ -648,6 +666,8 @@ static void ipod_classic_ata_reset(DeviceState *dev)
     s->held_level = false;
     s->owed = 0;
     s->spinup_until = 0;
+    s->resets = 0;
+    s->wake_until = 0;
     ipod_classic_disk_timing_reset(&s->timing);
 }
 
@@ -718,6 +738,9 @@ static Property ipod_classic_ata_properties[] = {
     TIMING_PROP("write-kbps", write_kbps),
     TIMING_PROP("iface-kbps", iface_kbps),
     TIMING_PROP("readahead-kb", readahead_kb),
+    DEFINE_PROP_INT32("wake-ms", IPodClassicATAState, wake_ms, 0),
+    DEFINE_PROP_UINT8("wake-status", IPodClassicATAState, wake_status, 0xff),
+    DEFINE_PROP_UINT32("wake-skip", IPodClassicATAState, wake_skip, 0),
     DEFINE_PROP_END_OF_LIST(),
 };
 

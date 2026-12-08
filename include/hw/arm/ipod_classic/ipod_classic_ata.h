@@ -180,6 +180,17 @@ struct IPodClassicATAState {
     int64_t owed;                 /* busy ns not yet waited, < 0 when ahead */
     bool held;
     bool held_level;
+
+    /*
+     * A flash bridge booting after a reset: until wake_until the status
+     * reads wake_status and commands are dropped. The first wake_skip
+     * resets keep the plain timing.
+     */
+    int32_t wake_ms;
+    uint8_t wake_status;
+    uint32_t wake_skip;
+    uint32_t resets;
+    int64_t wake_until;
 };
 
 void ipod_classic_ata_init_drive(DeviceState *dev, DriveInfo *hd);
