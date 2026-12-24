@@ -90,6 +90,37 @@ mounted the host polls TEST UNIT READY every 2 s like macOS. The host runs as
 a small daemon per VM (`usbhost.py`, log in the run's `usbhost.log`); the OTG
 model and its protocol are in `hw/arm/ipod_classic/ipod_classic_usb_otg.c`.
 
+`serial plug|unplug|status [--rate N] [--format 8N1] [--id OHMS]` is a
+serial accessory on the dock connector. `serial plug` sets the far end's line
+and then plugs the accessory in. The PMU reports EXTON3 low and the identify
+resistor on ADCIN1 (default 500000 ohms, accessory id 13). `serial unplug`
+takes it out. `serial status` shows the accessory, its 3.3 V supply (HCLDO)
+and the UART as the guest programmed it: rate, format, autobaud and byte
+counters. With `--rate`, `--format` or `--id` it changes those first. The QMP
+properties are `accessory`, `accessory-id`, `accessory-power`, `serial-rate`,
+`serial-format` and `serial-line` on `/machine`. `PMUACCESSORY=OHMS` plugs one
+in at start-up.
+
+The bytes go through the run's `serial.sock`. A socket has no rate, so the far
+end states its rate and format first (default 57600 8N1). The UART model sends
+host bytes at that rate and samples them at the rate and format the guest
+programmed. A mismatch gives other bytes and framing, parity or break errors,
+as on hardware. Autobaud measures the first start bit at the far end's rate.
+`serialhost.py` wraps the socket and the QMP side:
+
+```python
+from serialhost import Accessory
+with Accessory('/tmp/ipodvm/vm', rate=19200) as acc:
+    acc.plug()
+    acc.send(bytes.fromhex('ffff55020009f5'))  # 0xFF for autobaud, then iAP1
+    print(acc.receive(timeout=2.0).hex())
+```
+
+`python3 serialhost.py RUN send HEX --rate N` and `serialhost.py RUN listen`
+do the same from a shell. Firmware 2.0.5 sets up the UART at boot and re-arms
+autobaud on every plug and unplug. The model is in
+`hw/arm/ipod_classic/ipod_classic_uart.c`.
+
 `hold on|off` moves the Hold switch on a running VM (QMP
 `qom-set /machine hold true|false`). VMs start unlocked. The PMU raises its
 hold interrupt, so the firmware re-reads the switch at once. While locked the
@@ -234,6 +265,7 @@ edge (shown for about two seconds after scrolling).
 | `status` | run state, standby, PC/LR, title, firmware, profiler, power, speed, hold |
 | `power adapter\|usb\|battery` | change the external power the PMU reports while running |
 | `hold on\|off` | move the Hold switch while running (`on` = locked) |
+| `serial plug\|unplug\|status` | plug in or pull a dock serial accessory; set the far end's `--rate`, `--format`, `--id` |
 | `speed N` | run guest time N times faster (1–64) while running |
 | `hmp LINE…` | raw HMP command, e.g. `hmp info registers` |
 | `list`, `quit` | list VMs under `/tmp/ipodvm`; stop one |
@@ -326,7 +358,7 @@ claude mcp add ipodvm -- python3 /path/to/qemu-ipod-classic/tools/ipodvm/mcp_ser
 
 Tools: `disk_prepare`, `vm_launch` (`repo` names the firmware repository;
 relative paths resolve against it),
-`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
+`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
 `press`, `select`, `menu`, `screenshot`, `wait`, `profile_keys`,
 `profile_dump`, `profile_control`, `hmp`, and the debugging tools `mem_read`,
 `mem_write`, `debug_break`, `debug_step` and `reg_write`. Results are JSON text; pass

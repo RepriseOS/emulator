@@ -117,6 +117,20 @@ TOOLS = [
           'out': {'type': 'string', 'description': 'read: write the blocks to this file'},
           'file': {'type': 'string', 'description': 'write: file to write at lba'}},
          ['action']),
+    tool('vm_serial', 'Serial accessory on the dock connector of a running VM. plug: the '
+         'PMU reports an accessory (EXTON3 low, its identify resistor on ADCIN1, '
+         'default 500000 ohms) after setting the far end\'s line (rate, format) the UART '
+         'model samples against. unplug takes it out. status returns the accessory, its '
+         'supply (HCLDO) and the UART as the guest programmed it. Bytes go through the '
+         'run\'s serial.sock; serialhost.py wraps it.',
+         {'name': NAME,
+          'action': {'type': 'string', 'enum': ['plug', 'unplug', 'status']},
+          'rate': {'type': 'integer', 'minimum': 300, 'maximum': 3000000,
+                   'description': 'far end\'s bit/s, default 57600'},
+          'format': {'type': 'string', 'description': 'far end\'s frame format, e.g. 8N1'},
+          'id': {'type': 'integer', 'minimum': 0,
+                 'description': 'identify resistor in ohms'}},
+         ['action']),
     tool('vm_hold', 'Move the Hold switch on a running VM, as a PMU hold event: the '
          'firmware re-reads the switch at once. true locks (wheel and button input is '
          'dropped), false unlocks. VMs start unlocked.',
@@ -273,6 +287,13 @@ def call(name, a):
         if action == 'read':
             return core.usb_read(vm, a['lba'], a.get('count', 1), a.get('out'))
         return core.usb_write(vm, a['lba'], a['file'])
+    if name == 'vm_serial':
+        action = a['action']
+        if action == 'plug':
+            return core.serial_plug(vm, a.get('rate'), a.get('format'), a.get('id'))
+        if action == 'unplug':
+            return core.serial_unplug(vm)
+        return core.serial_status(vm, a.get('rate'), a.get('format'), a.get('id'))
     if name == 'vm_hold':
         return core.set_hold(vm, a['hold'])
     if name == 'vm_battery':

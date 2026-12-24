@@ -183,6 +183,20 @@ def show(command, data, args):
         if data.get('cpu'):
             print(f'  cpu      {data["cpu"]["hz"] / 1e6:g} MHz, {data["cpu"]["mips"]} MIPS '
                   f'at 216 MHz, {data["cpu"]["late_ms"]} ms behind real time so far')
+    elif command == 'serial':
+        print(f'{data["name"]}: accessory {"in" if data["accessory"] else "out"}  '
+              f'id {data["id_ohms"]} ohms  supply '
+              f'{"on" if data["accessory_power"] else "off"} ({data["accessory_mv"]} mV)')
+        print(f'  far end  {data["host_rate"]} bit/s {data["host_format"]}')
+        uart = data['uart']
+        print(f'  uart     rx {uart["rx"]} tx {uart["tx"]}  {uart["rate"]} bit/s '
+              f'{uart["format"]}  UBRDIV {uart["ubrdiv"]}  autobaud {uart["autobaud"]} '
+              f'(last count {uart["abr_count"]})')
+        print(f'  bytes    rx {uart["rx_bytes"]} ({uart["rx_errors"]} with errors, '
+              f'{uart["overruns"]} overruns)  tx {uart["tx_bytes"]}  '
+              f'autobauds {uart["autobauds"]}')
+        if data.get('socket'):
+            print(f'  socket   {data["socket"]}')
     else:
         for key, value in data.items():
             if value is not None:
@@ -362,6 +376,24 @@ def main():
         q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
         q.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
                        help='print results as JSON')
+    text = 'plug or pull a serial accessory on the dock connector'
+    p = sub.add_parser('serial', help=text, description=text)
+    serial = p.add_subparsers(dest='serial_command', required=True)
+    q = serial.add_parser('plug', help='accessory in: EXTON3 low, identify resistor on '
+                          'ADCIN1; set the far end\'s line first')
+    q.set_defaults(func=lambda a: core.serial_plug(a.name, a.rate, a.format, a.id))
+    serial.add_parser('unplug', help='accessory out').set_defaults(
+        func=lambda a: core.serial_unplug(a.name))
+    serial.add_parser('status', help='accessory, accessory power and UART state').set_defaults(
+        func=lambda a: core.serial_status(a.name, a.rate, a.format, a.id))
+    for q in serial.choices.values():
+        q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
+        q.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
+                       help='print results as JSON')
+        q.add_argument('--rate', type=int, help='far end\'s rate in bit/s (default 57600)')
+        q.add_argument('--format', help='far end\'s frame format, such as 8N1 or 8E1')
+        q.add_argument('--id', type=int, metavar='OHMS',
+                       help='identify resistor in ohms (default 500000)')
     p = named('hold', 'move the Hold switch on the running VM (on = locked)')
     p.add_argument('position', choices=['on', 'off'])
     p.set_defaults(func=lambda a: core.set_hold(a.name, a.position == 'on'))

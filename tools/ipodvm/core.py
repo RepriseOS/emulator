@@ -893,7 +893,9 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
                '-device', f'loader,file={run / "payload.bin"},addr={base:#010x},force-raw=on',
                '-drive', f'if=ide,format=raw,file={run / "disk.img"}',
                *([] if persist else ['-snapshot']),
-               '-serial', 'null', '-monitor', 'none',
+               # The dock connector's serial line: serialhost.py connects here.
+               '-chardev', f'socket,id=dock,path={run / "serial.sock"},server=on,wait=off',
+               '-serial', 'chardev:dock', '-monitor', 'none',
                '-qmp', f'unix:{run / "qmp.sock"},server=on,wait=off',
                '-gdb', f'unix:{run / "gdb.sock"},server=on,wait=off',
                '-chardev', f'socket,id=usbhost,path={run / "usb.sock"},server=on,wait=off',
@@ -1183,6 +1185,74 @@ def usb_write(name, lba, source):
     reply = _usb_call(run, {'cmd': 'write', 'lba': lba,
                             'data': base64.b64encode(data).decode()})
     return {'name': name, 'lba': lba, **reply}
+
+
+# ---- Dock serial accessory ----------------------------------------------------
+
+SERIAL_FORMAT = re.compile(r'^[5-8][NOEMS][12]$')
+SERIAL_PROPERTIES = ('accessory', 'accessory-id', 'accessory-power', 'serial-rate',
+                     'serial-format', 'serial-line')
+
+
+def parse_serial_line(text):
+    """The machine's serial-line property, `key=value` pairs, as a dict."""
+    line = {}
+    for item in text.split():
+        key, _, value = item.partition('=')
+        line[key] = int(value) if value.isdigit() else value
+    return line
+
+
+def serial_state(qmp):
+    state = {prop: qmp.execute('qom-get', {'path': '/machine', 'property': prop})
+             for prop in SERIAL_PROPERTIES}
+    power = state['accessory-power'].split()
+    return {'accessory': state['accessory'], 'id_ohms': state['accessory-id'],
+            'accessory_power': power[0] == 'on', 'accessory_mv': int(power[1]),
+            'host_rate': state['serial-rate'], 'host_format': state['serial-format'],
+            'uart': parse_serial_line(state['serial-line'])}
+
+
+def serial_configure(qmp, rate=None, fmt=None, ohms=None, present=None):
+    """Set the far end's line and the accessory on an open QMP connection."""
+    if fmt is not None and not SERIAL_FORMAT.match(fmt):
+        raise Failure(f'format must look like 8N1 (data 5-8, parity N/O/E/M/S, '
+                      f'stop 1-2), not {fmt!r}')
+    if rate is not None:
+        qmp.execute('qom-set', {'path': '/machine', 'property': 'serial-rate', 'value': rate})
+    if fmt is not None:
+        qmp.execute('qom-set', {'path': '/machine', 'property': 'serial-format', 'value': fmt})
+    if ohms is not None:
+        qmp.execute('qom-set', {'path': '/machine', 'property': 'accessory-id', 'value': ohms})
+    if present is not None:
+        qmp.execute('qom-set', {'path': '/machine', 'property': 'accessory',
+                                'value': bool(present)})
+
+
+def serial_plug(name, rate=None, fmt=None, ohms=None):
+    """Plug a serial accessory into the dock connector of a running VM."""
+    run = run_dir(name)
+    with QMP(run) as qmp:
+        serial_configure(qmp, rate, fmt, ohms, present=True)
+        state = serial_state(qmp)
+    return {'name': name, 'socket': str(run / 'serial.sock'), **state}
+
+
+def serial_unplug(name):
+    run = run_dir(name)
+    with QMP(run) as qmp:
+        serial_configure(qmp, present=False)
+        state = serial_state(qmp)
+    return {'name': name, **state}
+
+
+def serial_status(name, rate=None, fmt=None, ohms=None):
+    """Accessory and UART state; --rate/--format/--id change the far end first."""
+    run = run_dir(name)
+    with QMP(run) as qmp:
+        serial_configure(qmp, rate, fmt, ohms)
+        state = serial_state(qmp)
+    return {'name': name, 'socket': str(run / 'serial.sock'), **state}
 
 
 def set_battery(name, raw):
