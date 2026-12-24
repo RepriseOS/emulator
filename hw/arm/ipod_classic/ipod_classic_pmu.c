@@ -35,6 +35,10 @@
  *     firmware 2.0.5 actually uses (see the header).
  *   - The hold switch in GPIOSTAT, changeable while running; a change latches
  *     the INT6 hold event.
+ *   - A dock accessory, changeable while running: OOCSTAT EXTON3 (low while
+ *     present), the INT2 EXTON3 edges and the identify resistor on ADCIN1.
+ *     The accessory's supply is HCLDO, which the model reports on or off
+ *     from HCLDOENA bit 0.
  *   - The INT output, on SoC GPIO 0x7b (see pmu_update_irq).
  *
  * WHAT IS NOT
@@ -58,6 +62,8 @@
 
 #include "qemu/osdep.h"
 #include "qemu/log.h"
+#include "qemu/cutils.h"
+#include "qemu/error-report.h"
 #include "qemu/module.h"
 #include "hw/i2c/i2c.h"
 #include "hw/irq.h"
@@ -99,6 +105,30 @@ static IPodClassicPMUPower pmu_initial_power(void)
     }
     return strcmp(e, "adapter") ? IPOD_CLASSIC_PMU_POWER_USB
                                 : IPOD_CLASSIC_PMU_POWER_ADAPTER;
+}
+
+/*
+ * PMUACCESSORY=OHMS starts with an accessory in the dock. Unset, empty,
+ * "none" or "off" start without one. The machine's "accessory" and
+ * "accessory-id" properties change it later.
+ */
+static void pmu_initial_accessory(IPodClassicPMUState *s)
+{
+    const char *e = getenv("PMUACCESSORY");
+    uint64_t ohms;
+
+    s->accessory = false;
+    s->accessory_ohms = S5L8702_PMU_ACCESSORY_OHMS;
+    if (!e || !*e || !strcmp(e, "none") || !strcmp(e, "off")) {
+        return;
+    }
+    if (qemu_strtou64(e, NULL, 0, &ohms) < 0 || ohms > UINT32_MAX) {
+        error_report("PMUACCESSORY must be a resistance in ohms, \"none\" "
+                     "or \"off\", not \"%s\"", e);
+        exit(1);
+    }
+    s->accessory = true;
+    s->accessory_ohms = ohms;
 }
 
 /*
@@ -166,21 +196,64 @@ void ipod_classic_pmu_set_battery(IPodClassicPMUState *s, uint32_t raw)
     s->battery_raw = MIN(raw, S5L8702_PMU_ADC_MAX);
 }
 
+void ipod_classic_pmu_set_accessory(IPodClassicPMUState *s, bool present,
+                                    uint32_t ohms)
+{
+    s->accessory_ohms = ohms;
+    if (present == s->accessory) {
+        return;
+    }
+    /* EXTON3 falls when an accessory goes in and rises when it comes out. */
+    s->reg[PCF5063X_REG_INT2] |= present ? PCF5063X_INT2_EXTON3F
+                                         : PCF5063X_INT2_EXTON3R;
+    s->accessory = present;
+    pmu_update_irq(s);
+}
+
+/*
+ * HCLDOENA bit 0 switches the regulator on; bits 3..1 hand it to a GPIO
+ * (pcf5063x.h), which the model reads as off. Rockbox's pmu-6g.c sets
+ * HCLDOOUT 0x18, 3300 mV, with 900 + 100 mV per step.
+ */
+bool ipod_classic_pmu_accessory_power(IPodClassicPMUState *s, uint32_t *mv)
+{
+    *mv = 900 + 100 * (s->reg[PCF5063X_REG_HCLDOOUT] & 0x1f);
+    return s->reg[PCF5063X_REG_HCLDOENA] & 1;
+}
+
+/* ADCIN1 against the 100 kOhm pull-up: full scale without an accessory. */
+static uint32_t pmu_accessory_raw(IPodClassicPMUState *s)
+{
+    uint64_t ohms = s->accessory_ohms;
+
+    if (!s->accessory) {
+        return S5L8702_PMU_ADC_MAX;
+    }
+    return ohms * S5L8702_PMU_ADC_MAX / (ohms + S5L8702_PMU_ACCESSORY_PULLUP);
+}
+
 /*
  * One conversion, finished at once. Firmware 2.0.5 converts two inputs
  * (PMUTRACE): the battery, as ADCC1 0x1d (BATSNS_SUBTR, average of 16,
  * 10 bits), and ADCIN1, as ADCC1 0x7f with ADCC2 0x02 (ratiometric) and
  * ADCC3 0x01 (ACCSW_EN), which is Rockbox's accessory-identification setup
  * (adc-6g.c). Each time it polls ADCS3 for ADCRDY and then reads ADCS1.
- * The battery inputs return battery_raw; every other input returns the fixed
- * default, which the firmware has always been given for them.
+ * The battery inputs return battery_raw and ADCIN1 the accessory identify
+ * reading; every other input returns the fixed default.
  */
 static void pmu_start_adc(IPodClassicPMUState *s)
 {
     uint8_t mux = s->reg[PCF5063X_REG_ADCC1] & PCF5063X_ADCC1_MUX_MASK;
-    uint32_t raw = (mux == PCF5063X_ADCC1_MUX_BATSNS_RES ||
-                    mux == PCF5063X_ADCC1_MUX_BATSNS_SUBTR)
-                   ? s->battery_raw : S5L8702_PMU_ADC_BATTERY_RAW;
+    uint32_t raw;
+
+    if (mux == PCF5063X_ADCC1_MUX_BATSNS_RES ||
+        mux == PCF5063X_ADCC1_MUX_BATSNS_SUBTR) {
+        raw = s->battery_raw;
+    } else if (mux == PCF5063X_ADCC1_MUX_ADCIN1) {
+        raw = pmu_accessory_raw(s);
+    } else {
+        raw = S5L8702_PMU_ADC_BATTERY_RAW;
+    }
 
     s->reg[PCF5063X_REG_ADCS1] = (raw >> 2) & 0xff;
     s->reg[PCF5063X_REG_ADCS2] = 0;
@@ -220,6 +293,9 @@ static uint8_t pmu_reg_read(IPodClassicPMUState *s, uint8_t addr)
         val = PCF5063X_OOCSTAT_HEALTHY;
         if (s->power == IPOD_CLASSIC_PMU_POWER_USB) {
             val |= PCF5063X_OOCSTAT_EXTON2;
+        }
+        if (!s->accessory) {
+            val |= PCF5063X_OOCSTAT_EXTON3;
         }
         break;
     case PCF5063X_REG_MBCS1:
@@ -513,14 +589,15 @@ static void ipod_classic_pmu_init(Object *obj)
     s->power = pmu_initial_power();
     s->hold = false;
     s->battery_raw = pmu_initial_battery();
+    pmu_initial_accessory(s);
     qdev_init_gpio_out_named(DEVICE(obj), &s->irq, "irq", 1);
     qdev_init_gpio_out_named(DEVICE(obj), &s->vbus, "vbus", 1);
 }
 
 static const VMStateDescription vmstate_ipod_classic_pmu = {
     .name = TYPE_IPOD_CLASSIC_PMU,
-    .version_id = 4,
-    .minimum_version_id = 4,
+    .version_id = 5,
+    .minimum_version_id = 5,
     .fields = (VMStateField[]) {
         VMSTATE_I2C_SLAVE(parent_obj, IPodClassicPMUState),
         VMSTATE_UINT8_ARRAY(reg, IPodClassicPMUState, S5L8702_PMU_NUM_REGS),
@@ -530,6 +607,8 @@ static const VMStateDescription vmstate_ipod_classic_pmu = {
         VMSTATE_BOOL(wrote_data, IPodClassicPMUState),
         VMSTATE_BOOL(hold, IPodClassicPMUState),
         VMSTATE_UINT32(battery_raw, IPodClassicPMUState),
+        VMSTATE_BOOL(accessory, IPodClassicPMUState),
+        VMSTATE_UINT32(accessory_ohms, IPodClassicPMUState),
         VMSTATE_END_OF_LIST()
     },
 };

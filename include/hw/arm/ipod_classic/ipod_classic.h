@@ -27,6 +27,7 @@
 #include "hw/arm/ipod_classic/ipod_classic_wheel.h"
 #include "hw/arm/ipod_classic/ipod_classic_i2s.h"
 #include "hw/arm/ipod_classic/ipod_classic_sm1.h"
+#include "hw/arm/ipod_classic/ipod_classic_uart.h"
 
 #define TYPE_IPOD_CLASSIC "iPod-Classic"
 
@@ -241,6 +242,7 @@ typedef struct {
     IPodClassicWheelState *wheel;
     IPodClassicEICState *eic;
     IPodClassicI2SState *i2s;
+    IPodClassicUARTState *uart0;
     DeviceState *usb_otg;
     DeviceState *usb_phy;
     Clock *sysclk;

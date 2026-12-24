@@ -39,6 +39,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicPMUState, IPOD_CLASSIC_PMU)
 #define PCF5063X_OOCSHDWN_COLDBOOT  0x08   /* started from NoPower, pcf5063x.h */
 #define PCF5063X_REG_OOCSTAT   0x12
 #define PCF5063X_REG_GPIOCTL   0x13
+#define PCF5063X_REG_HCLDOOUT  0x39
+#define PCF5063X_REG_HCLDOENA  0x3a
 #define PCF5063X_REG_DCDCSTAT  0x41
 #define PCF5063X_REG_LDOSTAT   0x42
 #define PCF5063X_REG_MBCS1     0x4b
@@ -60,6 +62,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicPMUState, IPOD_CLASSIC_PMU)
 #define PCF5063X_ADCC1_MUX_MASK   0xf0
 #define PCF5063X_ADCC1_MUX_BATSNS_RES    0x00
 #define PCF5063X_ADCC1_MUX_BATSNS_SUBTR  0x10
+#define PCF5063X_ADCC1_MUX_ADCIN1        0x70
 #define PCF5063X_ADCS3_ADCRDY     0x80
 
 /*
@@ -109,6 +112,30 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicPMUState, IPOD_CLASSIC_PMU)
 #define PCF5063X_INT2_EXTON2R     0x10
 #define PCF5063X_INT2_EXTON2F     0x20
 #define PCF5063X_OOCSTAT_EXTON2   0x04
+
+/*
+ * The dock accessory. Rockbox's pmu-target.h: "EXTON3: ACCESSORY (Low when
+ * present)", and pmu-6g.c unmasks INT2 EXTON3R/EXTON3F for it. Firmware
+ * 2.0.5's PMU event mapping 0x0836414c turns either edge into event 0x18.
+ */
+#define PCF5063X_OOCSTAT_EXTON3   0x08
+#define PCF5063X_INT2_EXTON3R     0x40
+#define PCF5063X_INT2_EXTON3F     0x80
+
+/*
+ * The accessory identify pin reads through ADCIN1 against a 100 kOhm
+ * pull-up: Rockbox's adc-6g.c, IAP_DEVICE_RESISTOR, ohms = raw * 100000 /
+ * (1023 - raw). Firmware 2.0.5 reads it in 8-bit ratiometric mode
+ * (0x08363c94 for channel 1: ADCC1 0x7f, ADCC2 2, ADCC3 1). 0x080d08f0 takes
+ * bits 7..4 of that byte as the accessory id and turns 15, the open line,
+ * into 100: no accessory.
+ */
+#define S5L8702_PMU_ACCESSORY_PULLUP  100000
+/*
+ * ASSUMED default for "accessory plugged in": 500 kOhm reads 852 of 1023,
+ * id 13. The resistor a given accessory uses is the accessory's choice.
+ */
+#define S5L8702_PMU_ACCESSORY_OHMS    500000
 
 /*
  * External power the model reports in MBCS1. Starts from PMUCHARGER (unset:
@@ -167,6 +194,8 @@ struct IPodClassicPMUState {
     IPodClassicPMUPower power;
     bool hold;            /* the hold switch is in the locked position */
     uint32_t battery_raw; /* battery-sense conversion result, 0..1023 */
+    bool accessory;       /* something is in the dock connector */
+    uint32_t accessory_ohms; /* its identify resistor */
 
     /* The chip's INT output, active low; see pmu_update_irq. */
     qemu_irq irq;
@@ -193,5 +222,17 @@ void ipod_classic_pmu_set_hold(IPodClassicPMUState *s, bool hold);
  * conversion returns.
  */
 void ipod_classic_pmu_set_battery(IPodClassicPMUState *s, uint32_t raw);
+
+/*
+ * Plug or unplug a dock accessory with an identify resistor of `ohms`:
+ * OOCSTAT EXTON3 reads low while it is in, INT2 latches EXTON3F on plug-in
+ * and EXTON3R on removal, and ADCIN1 conversions return the resistor's
+ * reading (full scale without an accessory).
+ */
+void ipod_classic_pmu_set_accessory(IPodClassicPMUState *s, bool present,
+                                    uint32_t ohms);
+
+/* The accessory supply (HCLDO): whether it is on, and its voltage in mV. */
+bool ipod_classic_pmu_accessory_power(IPodClassicPMUState *s, uint32_t *mv);
 
 #endif

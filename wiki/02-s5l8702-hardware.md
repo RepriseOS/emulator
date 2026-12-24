@@ -105,7 +105,7 @@ Everything in this document comes from there except where stated otherwise.
 | `0x3C800000` | `WDT_BASE` | Watchdog | — |
 | `0x3CA00000` | `I2S_BASE` | I²S (audio) | — |
 | `0x3CB00000` | `SPD_BASE` | S/PDIF | — |
-| `0x3CC00000` | `UARTC_BASE_ADDR` | UART0 (serial console) | ✅ yes |
+| `0x3CC00000` | `UARTC_BASE_ADDR` | UART0 (dock serial, iAP) | ✅ yes |
 | `0x3CD00000` | `SPI_BASE` | SPI0 | ❌ (2G: `0x3C300000`) |
 | `0x3CE00000` | `ADC_BASE` | ADC | ❌ (2G: SPI1) |
 | `0x3CF00000` | `GPIO_BASE` | GPIO | ✅ yes |
@@ -173,7 +173,7 @@ an unmapped address is not a harmless zero, it is a *data abort*.
 | GPIO | `0x3CF00000` | `ipod_classic_gpio.c` | **One modeled pin**, 86, which the storage task translates to "disk present". The others read zero |
 | EIC / SYSALV | `0x39A00000` | `ipod_classic_eic.c` | `ALVCON` as a plain register (standby writes it and waits to read it back), and the seven `INTLEVEL`/`INTSTAT`/`INTEN`/`INTTYPE` groups driving VIC 0–3 and 31–33. **One pin has a source**: GPIO 4, which the wheel pulls low on a key press and which wakes the firmware from standby. `0x7b` (the PMU interrupt) has no source because the PMU model has no interrupt output. Pins without a source never set `INTSTAT` |
 | Generator | `0x3C100000` | `ipod_classic.c` | LCG seeded by the guest. Identity `INFERRED`, three-register contract verified, and **no enable bit** — gating "data ready" hangs the boot |
-| UART0 | `0x3CC00000` | `hw/char/exynos4210_uart.c` (stock) | IRQ 24 |
+| UART0 | `0x3CC00000` | `ipod_classic_uart.c` | UC87xx port 0, IRQ 24: 16-byte RX FIFO, RX/timeout/error/autobaud status bits cleared by writing 1, autobaud count in 12 MHz ticks. Host bytes on a chardev are paced at the far end's rate and sampled at the programmed rate and format. Ports 1–3 fall through to the I/O floor |
 | USB OTG | `0x38400000` | `ipod_classic_usb_otg.c` | DWC2 in device mode with buffer DMA, IRQ 19. VBUS from the PMU's USB power state; a chardev host link carries resets, SETUPs and IN/OUT tokens from a host program, enough for enumeration and USB mass storage (disk mode). `GHWCFG1..4` `ASSUMED` from Rockbox's config for this SoC and the S5L8720 values in `ipod_touch_2g.c` |
 | USB PHY | `0x3C400000` | `ipod_classic_usb_phy.c` | Plain registers; `+0x28` bit 0 follows VBUS (the firmware's cable test with `GOTGCTL.BSESVLD`) |
 | Bootrom parameter block | `0x2203FF00` | `ipod_classic.c` | The **three** fields the boot reads: hardware id (`19`, or the firmware reboots to `"softupdt"`), DRAM base and size. The other eight are left at zero on purpose |

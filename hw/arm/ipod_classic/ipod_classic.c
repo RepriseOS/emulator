@@ -29,7 +29,6 @@
 #include "exec/tb-flush.h"
 #include "qemu/host-utils.h"
 #include "hw/qdev-clock.h"
-#include "hw/arm/exynos4210.h"
 #include "hw/dma/pl080.h"
 #include "hw/arm/ipod_classic/ipod_classic.h"
 #include "hw/arm/ipod_classic/ipod_classic_clk.h"
@@ -498,6 +497,155 @@ static void ipod_classic_set_battery(Object *obj, Visitor *v, const char *name,
     ipod_classic_pmu_set_battery(nms->pmu, value);
 }
 
+static bool ipod_classic_get_accessory(Object *obj, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    if (!nms->pmu) {
+        error_setg(errp, "accessory: the PMU does not exist yet");
+        return false;
+    }
+    return nms->pmu->accessory;
+}
+
+static void ipod_classic_set_accessory(Object *obj, bool value, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    if (!nms->pmu) {
+        error_setg(errp, "accessory: the PMU does not exist yet; use "
+                   "PMUACCESSORY to plug one in at start-up");
+        return;
+    }
+    ipod_classic_pmu_set_accessory(nms->pmu, value, nms->pmu->accessory_ohms);
+}
+
+static void ipod_classic_get_accessory_id(Object *obj, Visitor *v,
+                                          const char *name, void *opaque,
+                                          Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+    uint32_t value;
+
+    if (!nms->pmu) {
+        error_setg(errp, "accessory-id: the PMU does not exist yet");
+        return;
+    }
+    value = nms->pmu->accessory_ohms;
+    visit_type_uint32(v, name, &value, errp);
+}
+
+static void ipod_classic_set_accessory_id(Object *obj, Visitor *v,
+                                          const char *name, void *opaque,
+                                          Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+    uint32_t value;
+
+    if (!visit_type_uint32(v, name, &value, errp)) {
+        return;
+    }
+    if (!nms->pmu) {
+        error_setg(errp, "accessory-id: the PMU does not exist yet");
+        return;
+    }
+    ipod_classic_pmu_set_accessory(nms->pmu, nms->pmu->accessory, value);
+}
+
+static char *ipod_classic_get_accessory_power(Object *obj, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+    uint32_t mv;
+    bool on;
+
+    if (!nms->pmu) {
+        error_setg(errp, "accessory-power: the PMU does not exist yet");
+        return NULL;
+    }
+    on = ipod_classic_pmu_accessory_power(nms->pmu, &mv);
+    return g_strdup_printf("%s %u", on ? "on" : "off", mv);
+}
+
+static void ipod_classic_get_serial_rate(Object *obj, Visitor *v,
+                                         const char *name, void *opaque,
+                                         Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+    uint32_t value;
+
+    if (!nms->uart0) {
+        error_setg(errp, "serial-rate: the UART does not exist yet");
+        return;
+    }
+    value = nms->uart0->host_rate;
+    visit_type_uint32(v, name, &value, errp);
+}
+
+static void ipod_classic_set_serial_rate(Object *obj, Visitor *v,
+                                         const char *name, void *opaque,
+                                         Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+    uint32_t value;
+
+    if (!visit_type_uint32(v, name, &value, errp)) {
+        return;
+    }
+    if (!nms->uart0) {
+        error_setg(errp, "serial-rate: the UART does not exist yet");
+        return;
+    }
+    if (value < 300 || value > 3000000) {
+        error_setg(errp, "serial-rate must be 300 to 3000000, not %" PRIu32,
+                   value);
+        return;
+    }
+    ipod_classic_uart_set_host_line(nms->uart0, value,
+                                    &nms->uart0->host_format);
+}
+
+static char *ipod_classic_get_serial_format(Object *obj, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+    IPodClassicUARTFormat *f;
+
+    if (!nms->uart0) {
+        error_setg(errp, "serial-format: the UART does not exist yet");
+        return NULL;
+    }
+    f = &nms->uart0->host_format;
+    return g_strdup_printf("%u%c%u", f->data_bits, f->parity, f->stop_bits);
+}
+
+static void ipod_classic_set_serial_format(Object *obj, const char *value,
+                                           Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+    IPodClassicUARTFormat f;
+
+    if (!nms->uart0) {
+        error_setg(errp, "serial-format: the UART does not exist yet");
+        return;
+    }
+    if (!ipod_classic_uart_parse_format(value, &f)) {
+        error_setg(errp, "serial-format is data bits 5-8, parity N/O/E/M/S "
+                   "and stop bits 1-2, such as 8N1, not \"%s\"", value);
+        return;
+    }
+    ipod_classic_uart_set_host_line(nms->uart0, nms->uart0->host_rate, &f);
+}
+
+static char *ipod_classic_get_serial_line(Object *obj, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    if (!nms->uart0) {
+        error_setg(errp, "serial-line: the UART does not exist yet");
+        return NULL;
+    }
+    return ipod_classic_uart_describe(nms->uart0);
+}
+
 static void ipod_classic_get_speed(Object *obj, Visitor *v, const char *name,
                                    void *opaque, Error **errp)
 {
@@ -696,6 +844,44 @@ static void ipod_classic_instance_init(Object *obj)
         "Raw battery-sense reading the PMU's A/D converter returns, 0 to "
         "1023. Settable while running (qom-set /machine battery 600); the "
         "start-up value comes from PMUBATT, default 844.");
+
+    object_property_add_bool(obj, "accessory", ipod_classic_get_accessory,
+                             ipod_classic_set_accessory);
+    object_property_set_description(obj, "accessory",
+        "A dock accessory is plugged in. Settable while running (qom-set "
+        "/machine accessory true), which raises the PMU's EXTON3 interrupt; "
+        "PMUACCESSORY=OHMS plugs one in at start-up.");
+
+    object_property_add(obj, "accessory-id", "uint32",
+                        ipod_classic_get_accessory_id,
+                        ipod_classic_set_accessory_id, NULL, NULL);
+    object_property_set_description(obj, "accessory-id",
+        "The plugged-in accessory's identify resistor in ohms, read through "
+        "the PMU's ADCIN1. Default 500000.");
+
+    object_property_add_str(obj, "accessory-power",
+                            ipod_classic_get_accessory_power, NULL);
+    object_property_set_description(obj, "accessory-power",
+        "The accessory supply (PMU HCLDO): \"on\" or \"off\" and its "
+        "voltage in mV.");
+
+    object_property_add(obj, "serial-rate", "uint32",
+                        ipod_classic_get_serial_rate,
+                        ipod_classic_set_serial_rate, NULL, NULL);
+    object_property_set_description(obj, "serial-rate",
+        "The rate in bit/s at which the far end of the dock serial line "
+        "sends and listens. Default 57600.");
+
+    object_property_add_str(obj, "serial-format",
+                            ipod_classic_get_serial_format,
+                            ipod_classic_set_serial_format);
+    object_property_set_description(obj, "serial-format",
+        "The far end's frame format, such as 8N1 or 8E1. Default 8N1.");
+
+    object_property_add_str(obj, "serial-line", ipod_classic_get_serial_line,
+                            NULL);
+    object_property_set_description(obj, "serial-line",
+        "The dock UART as the guest programmed it, with byte counters.");
 
     object_property_add(obj, "speed", "uint32", ipod_classic_get_speed,
                         ipod_classic_set_speed, NULL, NULL);
@@ -1445,9 +1631,17 @@ static void ipod_classic_machine_init(MachineState *machine)
      * unless HLE_NP_OVERLAY is set. */
     ipod_classic_np_overlay_init();
 
-    /* Serial console. */
-    exynos4210_uart_create(UART0_MEM_BASE, 256, 0, serial_hd(0),
-                           s5l8702_get_irq(nms, S5L8702_UART0_IRQ));
+    /*
+     * UART port 0, the dock connector's serial line. Ports 1 to 3 at
+     * +0x4000, +0x8000 and +0xc000 fall through to the I/O floor.
+     */
+    dev = qdev_new(TYPE_IPOD_CLASSIC_UART);
+    qdev_prop_set_chr(dev, "chardev", serial_hd(0));
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, UART0_MEM_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
+                       s5l8702_get_irq(nms, S5L8702_UART0_IRQ));
+    nms->uart0 = IPOD_CLASSIC_UART(dev);
 
     for (size_t i = 0; i < ARRAY_SIZE(ipod_classic_unimplemented); i++) {
         create_unimplemented_device(ipod_classic_unimplemented[i].name,
