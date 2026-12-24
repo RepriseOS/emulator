@@ -190,7 +190,7 @@
 #define S5L8702_SYSINFO_BASE      (S5L8702_BOOTINFO_BASE - S5L8702_SYSINFO_SIZE)
 
 /*
- * The three fields of that struct the boot path actually reads.
+ * SysInfo fields used at boot and on hibernation.
  *
  *   +0x84  hardware id. 0x0827a188 demands (id >> 16) == 19 and 0x083286d4
  *          reboots into "softupdt" when it is anything else, so this one is
@@ -203,15 +203,18 @@
  *          of memory. Zeros there produce an identity map over all 4 GB that
  *          wipes out the VA 0 -> IRAM0 entry, and a heap whose top is below
  *          its base.
+ *   +0xe8  IRAM size. Firmware 2.0.5 saves and restores this many bytes
+ *          less 0x18000 on hibernation. A zero size underflows the copy.
  *
  * Everything else stays zero on purpose. 0x08323aa4's callers also read +0x18,
- * +0x38, +0x3c, +0x48, +0x4c, +0x94, +0xe8 and +0x104; what those mean is
+ * +0x38, +0x3c, +0x48, +0x4c, +0x94 and +0x104; what those mean is
  * UNDETERMINED, and filling them from a plausible-looking guess would be
  * inventing with the appearance of rigour.
  */
 #define S5L8702_SYSINFO_HW_ID_OFF     0x84
 #define S5L8702_SYSINFO_DRAM_SIZE_OFF 0xe0
 #define S5L8702_SYSINFO_DRAM_BASE_OFF 0xe4
+#define S5L8702_SYSINFO_IRAM_SIZE_OFF 0xe8
 #define S5L8702_SYSINFO_LOADER_VER_OFF 0x11c
 /* RepriseOS companion loader sysinfo for Apple 2.0.5 (firmware/apple.json). */
 #define S5L8702_HW_ID                 0x00130300
