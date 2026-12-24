@@ -327,6 +327,10 @@ def main():
     named('status', 'run state, PC/LR, standby (asleep), power, speed, hold, '
           'battery').set_defaults(
         func=lambda a: core.status(a.name))
+    named('hibernate', 'enter 2.0.5 deep sleep from standby').set_defaults(
+        func=lambda a: core.hibernate(a.name))
+    named('wake-hibernate', 'resume 2.0.5 from its hibernation header').set_defaults(
+        func=lambda a: core.wake_hibernate(a.name))
     p = named('power', 'plug in or unplug external power on the running VM')
     p.add_argument('power', choices=sorted(core.POWER))
     p.set_defaults(func=lambda a: core.set_power(a.name, a.power))

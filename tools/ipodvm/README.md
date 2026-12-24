@@ -111,7 +111,8 @@ instead of the machine's default (QEMU `-M iPod-Classic,sysinfo=FILE`). The
 firmware reads its region flags from the word at 0x94: bit 0 marks an iPod
 with the EU volume ceiling, bit 7 one with the EU Volume Limit screens and the
 high-volume warning. A block needs the machine's hardware id at 0x84, DRAM
-size and base at 0xe0 and 0xe4 and the loader version at 0x11c (see
+size and base at 0xe0 and 0xe4, IRAM size at 0xe8 (0x40000 for hibernation),
+and the loader version at 0x11c (see
 `S5L8702_SYSINFO_*` in `include/hw/arm/ipod_classic/ipod_classic.h`).
 
 `launch --drive hdd|flash` picks the drive the VM reports and how fast it
@@ -269,6 +270,14 @@ loads, Settings) needs `run N` or `wait`.
 In standby the firmware has gated its clocks and halted the CPU; the screen
 keeps its last frame and `screen` and `status` report `asleep`. Any key wakes
 it, and that key is also delivered to the user interface.
+
+For a firmware 2.0.5 hibernation test, run `power battery`, `wait --until asleep`,
+`hibernate`, then `wake-hibernate` on the same VM. The first sleep is ordinary
+standby. The test sets the power controller’s sleep-after-wake flag and sends
+Menu to trigger requested sleep. It pauses in the IRAM loop. The raw firmware
+launcher skips the bootloader, so the wake command checks the hibernation
+header and transfers control to the stock resume routine. This tests the
+firmware save and restore paths without simulating a physical power cycle.
 
 When the RepriseOS payload crashes, it draws its OS PANIC screen and halts.
 Every poll checks for that screen (only the panic background colour and white,

@@ -1353,6 +1353,57 @@ def asleep(regs):
     return regs.get('pc', 0) in STANDBY_WFI
 
 
+# OSOS 2.0.5: PowerController_Instance, PowerController_sleep_after_wake,
+# Hibernate_WriteHeader and Hibernate_Resume (reversing/symbols/osos-2.0.5).
+# The two instructions of the final IRAM spin loop are shared with shutdown.
+POWER_CONTROLLER = 0x089d4e18
+SLEEP_AFTER_WAKE = 0xc4
+HIBERNATE_LOOP = (0x22000594, 0x22000598)
+HIBERNATE_RESUME = 0x080d257c
+DRAM_BASE = 0x08000000
+DRAM_SIZE = 0x04000000
+
+
+def hibernate(name):
+    """Ask the idle sleep handler to enter requested sleep on the next wake."""
+    run = run_dir(name)
+    with QMP(run) as qmp:
+        if not asleep(qmp.registers()):
+            raise Failure('enter standby first: power battery, then wait --until asleep')
+        with GDB(run) as gdb:
+            if not asleep(gdb.registers()):
+                raise Failure('guest left standby')
+            controller, = struct.unpack('<I', gdb.read(POWER_CONTROLLER, 4))
+            if not DRAM_BASE <= controller < DRAM_BASE + DRAM_SIZE - SLEEP_AFTER_WAKE:
+                raise Failure('invalid PowerController for firmware 2.0.5')
+            gdb.write(controller + SLEEP_AFTER_WAKE, bytes([1]))
+        qmp.cont()
+        qmp.hmp('sendkey w 200')
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if qmp.registers()['pc'] in HIBERNATE_LOOP:
+                qmp.stop()
+                return {'name': name, 'state': 'paused in the IRAM sleep loop'}
+            time.sleep(0.1)
+        raise Failure('firmware did not reach the IRAM sleep loop')
+
+
+def wake_hibernate(name):
+    """Stand in for the bootloader only at the 2.0.5 hibernation handoff."""
+    run = run_dir(name)
+    with QMP(run) as qmp:
+        if qmp.registers()['pc'] not in HIBERNATE_LOOP:
+            raise Failure('guest is not in the IRAM sleep loop')
+        with GDB(run) as gdb:
+            header = struct.unpack('<5I', gdb.read(DRAM_BASE, 20))
+            if (gdb.registers()['pc'] not in HIBERNATE_LOOP or
+                    header[:3] != (0x68696265, 1, 1) or header[4] != HIBERNATE_RESUME):
+                raise Failure('missing firmware 2.0.5 hibernation header')
+            gdb.set_register(REGISTER_NUMBERS['pc'], HIBERNATE_RESUME)
+        qmp.cont()
+    return {'name': name, 'state': 'running', 'entry': 'Hibernate_Resume'}
+
+
 def check_panic(qmp, frame):
     """Raise Panic, naming a screenshot, if `frame` is the payload's OS PANIC screen."""
     if is_panic(frame):
