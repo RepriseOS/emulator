@@ -118,15 +118,16 @@ TOOLS = [
           'file': {'type': 'string', 'description': 'write: file to write at lba'}},
          ['action']),
     tool('vm_serial', 'Serial accessory on the dock connector of a running VM. plug: the '
-         'PMU reports an accessory (EXTON3 low, its identify resistor on ADCIN1, '
-         'default 500000 ohms) after setting the far end\'s line (rate, format) the UART '
+         'PMU reports an accessory (EXTON3 low, its identify resistor on ADCIN1) '
+         'after setting the far end\'s line (rate, format) the UART '
          'model samples against. unplug takes it out. status returns the accessory, its '
          'supply (HCLDO) and the UART as the guest programmed it. Bytes go through the '
-         'run\'s serial.sock; serialhost.py wraps it.',
+         'run\'s serial.sock; serialhost.py wraps it. Line and resistor '
+         'settings stay until changed; a VM starts with 57600 8N1 and 500000 ohms.',
          {'name': NAME,
           'action': {'type': 'string', 'enum': ['plug', 'unplug', 'status']},
           'rate': {'type': 'integer', 'minimum': 300, 'maximum': 3000000,
-                   'description': 'far end\'s bit/s, default 57600'},
+                   'description': 'far end\'s bit/s'},
           'format': {'type': 'string', 'description': 'far end\'s frame format, e.g. 8N1'},
           'id': {'type': 'integer', 'minimum': 0,
                  'description': 'identify resistor in ohms'}},

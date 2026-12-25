@@ -30,18 +30,28 @@
  * while any of them is set.
  *
  * THE LINE. A chardev carries bytes and no rate, so the host states its rate
- * and format through the machine's serial-rate and serial-format
- * properties. Host bytes go onto the line one frame at a time, paced by a
- * virtual-clock timer at the host's rate, and queue behind it; a full RX
- * FIFO overruns as on hardware. Each frame is sampled the way the receiver
- * would: from the falling edge of the start bit, in the middle of every bit
- * at the programmed rate (UBRDIV and UBRCONRX) and format (ULCON). Matching
- * settings give the byte back. A rate more than about 5% off, or another
- * format, gives a different byte, parity, framing or break errors, or extra
- * frames, as a real receiver sees them. A receiver frame that runs past the
- * end of a host frame samples the next queued byte, sent back to back, or
- * the idle level when the queue is empty. The receiver latches its settings
- * when a host frame starts.
+ * and format through the machine's serial-rate and serial-format properties.
+ * Host bytes go onto the line one frame at a time, paced by a virtual-clock
+ * timer at the host's rate, and queue behind it; a full RX FIFO overruns as
+ * on hardware.
+ *
+ * QEMU's main loop on macOS sleeps in whole milliseconds, so the timer runs
+ * late. Each frame is due one frame time after the one before, and a late
+ * timer delivers every frame due by then. The guest gets a chance to run
+ * where hardware gives it one. After a burst of late frames a full FIFO holds
+ * the line until the guest reads it, for up to 5 ms. After an autobaud count
+ * the line waits up to 5 ms for the guest to acknowledge it when the timer ran
+ * late, as it does under -icount when a sleeping CPU wakes. A frame with an
+ * error paces the next one from the present.
+ *
+ * Each frame is sampled the way the receiver would: from the falling edge of
+ * the start bit, in the middle of every bit at the programmed rate (UBRDIV
+ * and UBRCONRX) and format (ULCON). Matching settings give the byte back. A
+ * rate more than about 5% off, or another format, gives a different byte,
+ * parity, framing or break errors, or extra frames, as a real receiver sees
+ * them. A receiver frame that runs past the end of a host frame samples the
+ * next queued bytes, sent back to back, and the idle level after the last of
+ * them. The receiver latches its settings when a host frame starts.
  *
  * AUTOBAUD. With UCON bit 17 set, the next start bit is measured. UABRCNT
  * gets the low pulse in 12 MHz UCLK ticks: the start bit and any zero data
@@ -134,8 +144,15 @@
 
 /* 1 start + 8 data + 1 parity + 2 stop. */
 #define FRAME_MAX_BITS       12
-/* A host frame and the one queued behind it. */
-#define WAVE_MAX_BITS        (2 * FRAME_MAX_BITS)
+/*
+ * A host frame and the queued ones a receiver frame can run into. This
+ * covers a host 80 times faster than the guest.
+ */
+#define WAVE_MAX_BITS        (80 * FRAME_MAX_BITS)
+/* The most time a late frame timer catches up on. */
+#define LINE_MAX_LATE_NS     (100 * SCALE_MS)
+/* The longest wait for the guest to read a full FIFO. */
+#define LINE_MAX_HOLD_NS     (5 * SCALE_MS)
 /* Frames one receiver can find in one host frame. */
 #define FRAME_MAX_OUT        6
 
@@ -397,6 +414,8 @@ static void rx_clear(IPodClassicUARTState *s)
 {
     s->rx_head = 0;
     s->rx_count = 0;
+    s->rx_burst = false;
+    s->hold_until_ns = 0;
     timer_del(s->timeout_timer);
 }
 
@@ -443,7 +462,8 @@ static int64_t host_frame_ns(IPodClassicUARTState *s)
            NANOSECONDS_PER_SECOND / s->frame_host_rate;
 }
 
-static void frame_start(IPodClassicUARTState *s)
+/* Put the next queued byte on the line, its start bit at start_ns. */
+static void frame_start(IPodClassicUARTState *s, int64_t start_ns)
 {
     double width[FRAME_MAX_BITS];
     Wave w;
@@ -474,50 +494,97 @@ static void frame_start(IPodClassicUARTState *s)
         s->uabrstat = UABRSTAT_READY;
         s->ucon &= ~UCON_ABR_START;
         s->autobauds++;
+        s->ack_until_ns = 0;
         uart_latch(s, UTRSTAT_ABR);
+        /* The guest programs the rate while this frame is on the line. */
+        start_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     }
-    timer_mod(s->frame_timer,
-              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + host_frame_ns(s));
+    s->frame_due_ns = start_ns + host_frame_ns(s);
+    timer_mod(s->frame_timer, s->frame_due_ns);
 }
 
 static void frame_end(void *opaque)
 {
     IPodClassicUARTState *s = opaque;
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    int64_t late = now - s->frame_due_ns;
+    int64_t next = MAX(s->frame_due_ns, now - LINE_MAX_LATE_NS);
 
-    if (s->frame_rx_on && UCON_RX_MODE(s->ucon) && !(s->ucon & UCON_LOOPBACK)) {
+    if (late >= host_frame_ns(s)) {
+        s->rx_burst = true;
+    }
+    /* The burst filled the FIFO, not the guest: let the guest drain it. */
+    if (s->rx_burst && s->rx_count >= rx_capacity(s)) {
+        if (!s->hold_until_ns) {
+            s->hold_until_ns = now + LINE_MAX_HOLD_NS;
+        }
+        if (now < s->hold_until_ns) {
+            timer_mod(s->frame_timer, now + host_frame_ns(s));
+            return;
+        }
+    }
+
+    /*
+     * With -icount the clock jumps when a sleeping CPU wakes, past the frame
+     * in which the guest answers an autobaud count. A late frame waits for
+     * the answer, for up to LINE_MAX_HOLD_NS.
+     */
+    if ((s->intstat & UTRSTAT_ABR) && late > 20 * SCALE_US) {
+        if (!s->ack_until_ns) {
+            s->ack_until_ns = now + LINE_MAX_HOLD_NS;
+        }
+        if (now < s->ack_until_ns) {
+            timer_mod(s->frame_timer, now + host_frame_ns(s));
+            return;
+        }
+    }
+
+    if (s->frame_rx_on && !(s->ucon & UCON_LOOPBACK)) {
         IPodClassicUARTFormat f = ulcon_format(s->frame_ulcon);
         double host[FRAME_MAX_BITS], rx[FRAME_MAX_BITS];
         Frame out[FRAME_MAX_OUT];
-        double length, resume;
-        Wave w = { .bits = 0 };
+        double length, reach, resume;
+        Wave w;
         int n;
 
         /*
-         * A queued byte follows back to back, so a receiver frame that runs
-         * past this one samples its bits; the receiver then starts hunting
-         * in that next frame where it left off.
+         * Queued bytes follow back to back, so a receiver frame that runs
+         * past this one samples their bits; the receiver then starts hunting
+         * in the frame where it left off.
          */
+        w.bits = 0;
         uniform_widths(s->frame_host_rate, host);
         build_wave(&w, &s->frame_host_format, s->frame_byte, host);
         length = w.edge[w.bits];
-        if (s->queue_count) {
-            build_wave(&w, &s->frame_host_format, s->queue[s->queue_head],
+        programmed_widths(s->frame_ubrdiv, s->frame_ubrcon, rx);
+        reach = length;
+        for (unsigned i = 0; i < format_bits(&f); i++) {
+            reach += rx[i];
+        }
+        for (uint32_t i = 0; i < s->queue_count && w.edge[w.bits] < reach &&
+                             w.bits + FRAME_MAX_BITS <= WAVE_MAX_BITS; i++) {
+            build_wave(&w, &s->frame_host_format,
+                       s->queue[(s->queue_head + i) % S5L8702_UART_LINE_QUEUE],
                        host);
         }
-        programmed_widths(s->frame_ubrdiv, s->frame_ubrcon, rx);
         n = sample_wave(&w, &f, rx, s->rx_resume_ps / 1e12, length, out,
                         &resume);
         s->rx_resume_ps = s->queue_count && resume > length
                           ? llround((resume - length) * 1e12) : 0;
         for (int i = 0; i < n; i++) {
             rx_push(s, out[i].data, out[i].err);
+            if (out[i].err) {
+                /* The guest gets the next frame's time to answer an error. */
+                next = now;
+            }
         }
     } else {
         s->rx_resume_ps = 0;
     }
     s->frame_busy = false;
+    s->line_frames++;
     if (s->queue_count) {
-        frame_start(s);
+        frame_start(s, next);
     }
     qemu_chr_fe_accept_input(&s->chr);
 }
@@ -539,7 +606,7 @@ static void uart_receive(void *opaque, const uint8_t *buf, int size)
         s->queue_count++;
     }
     if (!s->frame_busy && s->queue_count) {
-        frame_start(s);
+        frame_start(s, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
     }
 }
 
@@ -612,7 +679,9 @@ static uint64_t ipod_classic_uart_read(void *opaque, hwaddr offset,
         v = s->rx_fifo[s->rx_head];
         s->rx_head = (s->rx_head + 1) % S5L8702_UART_FIFO_SIZE;
         s->rx_count--;
+        s->hold_until_ns = 0;
         if (!s->rx_count) {
+            s->rx_burst = false;
             timer_del(s->timeout_timer);
         }
         return v;
@@ -647,8 +716,13 @@ static void ipod_classic_uart_write(void *opaque, hwaddr offset,
         old = s->ucon;
         s->ucon = value;
         if (!UCON_RX_MODE(s->ucon)) {
-            /* Disabling the receiver resets it, FIFO included (uc87xx.c). */
+            /*
+             * Disabling the receiver resets it, with its FIFO and the frame
+             * it is shifting in (uc87xx.c).
+             */
             rx_clear(s);
+            s->frame_rx_on = false;
+            s->rx_resume_ps = 0;
         }
         if ((s->ucon & (UCON_ABR_INT | UCON_ABR_START)) && !s->uabrstat) {
             s->uabrstat = UABRSTAT_READY;
@@ -715,6 +789,16 @@ static const MemoryRegionOps ipod_classic_uart_ops = {
 
 /* ---- Host side ----------------------------------------------------------- */
 
+void ipod_classic_uart_cut_line(IPodClassicUARTState *s)
+{
+    s->queue_head = 0;
+    s->queue_count = 0;
+    s->frame_busy = false;
+    s->rx_resume_ps = 0;
+    timer_del(s->frame_timer);
+    qemu_chr_fe_accept_input(&s->chr);
+}
+
 void ipod_classic_uart_set_host_line(IPodClassicUARTState *s, uint32_t rate,
                                      const IPodClassicUARTFormat *format)
 {
@@ -758,7 +842,8 @@ char *ipod_classic_uart_describe(IPodClassicUARTState *s)
     return g_strdup_printf(
         "rx=%s tx=%s rate=%u tx_rate=%u format=%u%c%u ubrdiv=%u "
         "autobaud=%s abr_count=%u host_rate=%u host_format=%u%c%u "
-        "fifo=%u queued=%u rx_bytes=%" PRIu64 " rx_errors=%" PRIu64
+        "fifo=%u queued=%u frames=%" PRIu64 " rx_bytes=%" PRIu64
+        " rx_errors=%" PRIu64
         " overruns=%" PRIu64 " tx_bytes=%" PRIu64 " tx_dropped=%" PRIu64
         " autobauds=%" PRIu64,
         UCON_RX_MODE(s->ucon) ? "on" : "off",
@@ -768,7 +853,7 @@ char *ipod_classic_uart_describe(IPodClassicUARTState *s)
         f.data_bits, f.parity, f.stop_bits, s->ubrdiv,
         (s->ucon & UCON_ABR_START) ? "armed" : "idle", s->uabrcnt,
         s->host_rate, s->host_format.data_bits, s->host_format.parity,
-        s->host_format.stop_bits, s->rx_count, s->queue_count,
+        s->host_format.stop_bits, s->rx_count, s->queue_count, s->line_frames,
         s->rx_bytes, s->rx_errors, s->rx_overruns, s->tx_bytes,
         s->tx_dropped, s->autobauds);
 }
@@ -795,6 +880,7 @@ static void ipod_classic_uart_reset(DeviceState *dev)
     s->queue_count = 0;
     s->frame_busy = false;
     s->rx_resume_ps = 0;
+    s->ack_until_ns = 0;
     timer_del(s->frame_timer);
     uart_update_irq(s);
 }
@@ -856,6 +942,10 @@ static const VMStateDescription vmstate_ipod_classic_uart = {
         VMSTATE_UINT32(frame_ubrcon, IPodClassicUARTState),
         VMSTATE_UINT32(frame_ulcon, IPodClassicUARTState),
         VMSTATE_INT64(rx_resume_ps, IPodClassicUARTState),
+        VMSTATE_INT64(frame_due_ns, IPodClassicUARTState),
+        VMSTATE_BOOL(rx_burst, IPodClassicUARTState),
+        VMSTATE_INT64(hold_until_ns, IPodClassicUARTState),
+        VMSTATE_INT64(ack_until_ns, IPodClassicUARTState),
         VMSTATE_UINT32(host_rate, IPodClassicUARTState),
         VMSTATE_UINT8(host_format.data_bits, IPodClassicUARTState),
         VMSTATE_UINT8(host_format.parity, IPodClassicUARTState),

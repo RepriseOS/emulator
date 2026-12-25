@@ -35,7 +35,10 @@
 #define REG32(a) (*(volatile uint32_t *)(a))
 
 #define UART0_BASE  0x3CC00000
+#define UART0_ULCON (UART0_BASE + 0x00)
+#define UART0_UCON  (UART0_BASE + 0x04)
 #define UART0_UTXH  (UART0_BASE + 0x20)
+#define UART0_UBRDIV (UART0_BASE + 0x28)
 
 #define VIC0_BASE       0x38E00000
 #define VIC_INTENABLE   0x10
@@ -146,6 +149,9 @@ static void spin_us(uint32_t us)
 
 int main(void)
 {
+    REG32(UART0_ULCON) = 3;      /* 8N1 */
+    REG32(UART0_UBRDIV) = 12;    /* 57600 bit/s */
+    REG32(UART0_UCON) = 5;       /* receiver and transmitter on */
     puts_("S5L8702 timer audit\r\n");
 
     usec_timer_init();

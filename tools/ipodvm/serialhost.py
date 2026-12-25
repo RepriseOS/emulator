@@ -10,7 +10,8 @@ reports the accessory itself: EXTON3 and the identify resistor.
     from serialhost import Accessory
     with Accessory('/tmp/ipodvm/vm', rate=19200) as acc:
         acc.plug()
-        acc.send(bytes.fromhex('ff55020000fe'))
+        acc.wait_autobaud()
+        acc.send(bytes.fromhex('ffff55020009f5'))  # FF for autobaud, then iAP1
         print(acc.receive(timeout=2.0).hex())
 
 CLI:  python3 serialhost.py <run> status
@@ -45,6 +46,13 @@ class Accessory:
             raise SerialError(f'{path} missing; launch the VM with this ipodvm')
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         deadline = time.time() + connect_timeout
+        # The model serves one connection. A second one would connect and wait
+        # unserved, so make sure the last one is gone.
+        while line_taken(self.run):
+            if time.time() > deadline:
+                self.sock.close()
+                raise SerialError(f'{path} is in use by another program')
+            time.sleep(0.05)
         while True:
             try:
                 self.sock.connect(str(path))
@@ -91,11 +99,31 @@ class Accessory:
     def status(self):
         return self._qmp()
 
+    def wait_autobaud(self, timeout=5.0):
+        """Wait until the iPod measures the next byte, as it does after a plug.
+
+        Autobaud can still be armed from before the plug, so it has to stay
+        armed for half a second, the time the iPod takes to see the plug."""
+        deadline = time.time() + timeout
+        since = None
+        while True:
+            uart = self.status()['uart']
+            if uart['rx'] == 'on' and uart['autobaud'] == 'armed':
+                since = since or time.time()
+                if time.time() - since >= 0.5:
+                    return
+            else:
+                since = None
+            if time.time() > deadline:
+                raise SerialError(f'the iPod did not arm autobaud within {timeout:g} s')
+            time.sleep(0.05)
+
     def send(self, data):
         """Queue bytes on the line; the model takes them at the line rate.
 
-        The model queues 4096 bytes, so a longer burst blocks until the line
-        has carried the rest."""
+        The model queues 4096 bytes and the socket holds some more, so this
+        returns before the line has carried them. Closing the connection loses
+        what the socket still holds; flush() waits for the line."""
         data = bytes(data)
         self.sock.settimeout(5.0 + len(data) * 12 / self.rate)
         try:
@@ -103,11 +131,27 @@ class Accessory:
         finally:
             self.sock.settimeout(0.05)
 
+    def flush(self, timeout=10.0):
+        """Wait until the line has carried every byte sent. Fails after `timeout` s
+        without progress."""
+        deadline = time.time() + timeout
+        empty = 0
+        last = None
+        while empty < 2:
+            uart = self.status()['uart']
+            # The byte on the line is out of the queue; the second look is past it.
+            empty = 0 if uart['queued'] else empty + 1
+            seen = (uart['queued'], uart['frames'])
+            if seen != last:
+                last, deadline = seen, time.time() + timeout
+            elif not empty and time.time() > deadline:
+                raise SerialError(f'{uart["queued"]} bytes still wait after {timeout:g} s')
+            time.sleep(0.02 + 12 / self.rate)
+
     def send_paced(self, data):
         """Send and wait for the bytes to clear the line at the far end's rate."""
         self.send(data)
-        bits = 1 + int(self.fmt[0]) + (self.fmt[1] != 'N') + int(self.fmt[2])
-        time.sleep(len(data) * bits / self.rate)
+        self.flush()
 
     def receive(self, timeout=1.0, idle=0.2, limit=None):
         """Bytes from the iPod until `idle` s of silence or `timeout` s in all."""
@@ -132,6 +176,15 @@ class Accessory:
         return self.receive(timeout=0.1, idle=0.05)
 
 
+def line_taken(run):
+    """Whether a program holds the run's serial.sock."""
+    with core.QMP(Path(run)) as qmp:
+        for chardev in qmp.execute('query-chardev'):
+            if chardev['label'] == 'dock':
+                return not chardev['filename'].startswith('disconnected:')
+    raise SerialError('this VM has no dock serial line')
+
+
 def run_state(run, **settings):
     """Apply `settings` (core.serial_configure) and return the serial state of a run."""
     with core.QMP(Path(run)) as qmp:
@@ -150,12 +203,14 @@ def main():
     parser.add_argument('--wait', type=float, default=2.0, help='send: seconds to listen')
     parser.add_argument('--seconds', type=float, default=10.0, help='listen: seconds')
     a = parser.parse_args()
+    if a.command == 'send' and not a.hex:
+        parser.error('send needs HEX')
     if a.command == 'status':
         print(json.dumps(run_state(a.run, rate=a.rate, fmt=a.format), indent=2))
         return
     with Accessory(a.run, a.rate, a.format) as acc:
         if a.command == 'send':
-            acc.send(bytes.fromhex(a.hex or ''))
+            acc.send_paced(bytes.fromhex(a.hex))
             reply = acc.receive(timeout=a.wait)
         else:
             reply = acc.receive(timeout=a.seconds, idle=a.seconds)
@@ -165,5 +220,5 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (SerialError, core.Failure) as error:
+    except (SerialError, core.Failure, OSError, ValueError) as error:
         sys.exit(f'serialhost: {error}')

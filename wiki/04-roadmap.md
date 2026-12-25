@@ -1134,7 +1134,7 @@ S5L8702 alive
 ### H2 — Serial console and interrupts ✅
 - [x] VIC0/VIC1 (PL192) at `0x38E00000` / `0x38E01000`
 - [x] Clock/PLL at `0x3C500000` (model reused from the iPod Touch)
-- [x] UART0 at `0x3CC00000` (exynos4210_uart, IRQ 24)
+- [x] UART0 at `0x3CC00000` (`ipod_classic_uart.c`, IRQ 24)
 - [x] Timers at `0x3C700000` — complete block written from scratch
       (`hw/arm/ipod_classic/ipod_classic_timer.c`)
 - [x] IRAM0 alias at address `0x0`, which is where the ARM926 takes its

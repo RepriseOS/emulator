@@ -517,6 +517,9 @@ static void ipod_classic_set_accessory(Object *obj, bool value, Error **errp)
                    "PMUACCESSORY to plug one in at start-up");
         return;
     }
+    if (nms->uart0 && !value) {
+        ipod_classic_uart_cut_line(nms->uart0);
+    }
     ipod_classic_pmu_set_accessory(nms->pmu, value, nms->pmu->accessory_ohms);
 }
 

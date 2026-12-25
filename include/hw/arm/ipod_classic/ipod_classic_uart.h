@@ -100,10 +100,19 @@ struct IPodClassicUARTState {
     IPodClassicUARTFormat frame_host_format;
     /* Picoseconds into the current frame where the receiver hunts again. */
     int64_t rx_resume_ps;
+    /* When the current frame ends, on the virtual clock. */
+    int64_t frame_due_ns;
+    /* A late timer put frames into the FIFO in a burst since it was empty. */
+    bool rx_burst;
+    /* When the wait for the guest to read a full FIFO ends; 0 for none. */
+    int64_t hold_until_ns;
+    /* When the wait for the answer to an autobaud count ends; 0 for none. */
+    int64_t ack_until_ns;
     QEMUTimer *frame_timer;
     QEMUTimer *timeout_timer;
 
     /* Counters for the machine's serial-line property. */
+    uint64_t line_frames; /* host frames the line carried */
     uint64_t rx_bytes;
     uint64_t rx_errors;
     uint64_t rx_overruns;
@@ -115,6 +124,9 @@ struct IPodClassicUARTState {
 /* Set the host's line rate (bits per second) and format. */
 void ipod_classic_uart_set_host_line(IPodClassicUARTState *s, uint32_t rate,
                                      const IPodClassicUARTFormat *format);
+
+/* The far end is pulled out: the frame and the queued bytes are gone. */
+void ipod_classic_uart_cut_line(IPodClassicUARTState *s);
 
 /* Parse "8N1"-style text into a format; returns false on malformed text. */
 bool ipod_classic_uart_parse_format(const char *text,

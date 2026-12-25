@@ -386,14 +386,19 @@ def main():
         func=lambda a: core.serial_unplug(a.name))
     serial.add_parser('status', help='accessory, accessory power and UART state').set_defaults(
         func=lambda a: core.serial_status(a.name, a.rate, a.format, a.id))
-    for q in serial.choices.values():
+    for command, q in serial.choices.items():
         q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
         q.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
                        help='print results as JSON')
-        q.add_argument('--rate', type=int, help='far end\'s rate in bit/s (default 57600)')
-        q.add_argument('--format', help='far end\'s frame format, such as 8N1 or 8E1')
+        if command == 'unplug':
+            continue
+        q.add_argument('--rate', type=int, help='far end\'s rate in bit/s (default: unchanged, '
+                       '57600 at launch)')
+        q.add_argument('--format', help='far end\'s frame format, such as 8E1 (default: '
+                       'unchanged, 8N1 at launch)')
         q.add_argument('--id', type=int, metavar='OHMS',
-                       help='identify resistor in ohms (default 500000)')
+                       help='identify resistor in ohms (default: unchanged, 500000 at launch); '
+                       'the iPod reads it when the accessory goes in')
     p = named('hold', 'move the Hold switch on the running VM (on = locked)')
     p.add_argument('position', choices=['on', 'off'])
     p.set_defaults(func=lambda a: core.set_hold(a.name, a.position == 'on'))

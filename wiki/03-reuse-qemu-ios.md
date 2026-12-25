@@ -6,8 +6,8 @@
 > does not resemble what is below:
 >
 > - **Reused as-is, without touching a line**: the two VICs (`hw/intc/pl192.c`),
->   the two DMACs (`hw/dma/pl080.c`) and the UART (`hw/char/exynos4210_uart.c`).
->   Three hits from this table, and the PL080 one turned out to be **the piece
+>   and the two DMACs (`hw/dma/pl080.c`).
+>   Two hits from this table, and the PL080 one turned out to be **the piece
 >   that unblocked booting with a disk**.
 > - **Reuse was attempted and went wrong**: `ipod_touch_clock.c`. It matches the
 >   S5L8702 up to `0x4c` **by coincidence**, and answered `SWRCON`, `RSTSR` and
@@ -57,7 +57,7 @@ XXX_MEM_BASE, ...)`. Relocating the map means editing the `*_MEM_BASE` table in
 |---|---|---|
 | VIC PL192 ×2 | `hw/intc/pl192.c` (stock) | Same base `0x38E00000`/`0x38E01000`. Zero changes. |
 | DMAC PL080 ×2 | `hw/dma/pl080.c` (stock) | Bases `0x38200000` and `0x39900000`. |
-| UART | `hw/char/exynos4210_uart.c` (stock) | Already used for 1G and 2G. Base `0x3CC00000`. |
+| UART | `ipod_classic_uart.c` | Written for the UC87xx port 0 at `0x3CC00000`. 1G and 2G use the stock `hw/char/exynos4210_uart.c`. |
 | Clock / PLL | `ipod_touch_clock.c` | Pure register file, no logic. Base `0x3C500000`. |
 | GPIO | `ipod_touch_gpio.c` | The button pins need remapping. |
 | SYSIC | `ipod_touch_sysic.c` | Power gating + GPIO interrupt controller. |

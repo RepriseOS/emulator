@@ -15,7 +15,12 @@ import struct
 import sys
 
 UART0_BASE = 0x3CC00000
-UTXH = 0x20          # exynos4210 UART transmit holding register
+ULCON = 0x00
+UCON = 0x04
+UTXH = 0x20
+UBRDIV = 0x28
+# 8N1, receiver and transmitter on, 57600 bit/s (12 MHz / 16 / 13), as Apple's driver sets it.
+UART_SETUP = ((ULCON, 3), (UBRDIV, 12), (UCON, 5))
 MESSAGE = "S5L8702 alive\r\n"
 
 
@@ -25,6 +30,10 @@ def emit(message=MESSAGE, uart_base=UART0_BASE):
     # r0 = uart_base, loaded from a literal placed right after the code.
     # The literal offset is patched once we know how long the body is.
     code.append(("ldr_r0_pc", None))
+
+    for offset, value in UART_SETUP:
+        code.append(("word", 0xE3A01000 | value))   # mov r1, #value
+        code.append(("word", 0xE5801000 | offset))  # str r1, [r0, #offset]
 
     for ch in message:
         # mov r1, #<char>   -- ASCII fits in the 8-bit immediate field
