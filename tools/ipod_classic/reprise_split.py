@@ -5,7 +5,7 @@
     reprise_split.py <reprise.bin> <loader.bin> <outdir>
 
 Both inputs sit in /Reprise/Firmware on the iPod's disk when RepriseOS is
-installed (https://github.com/lgreitis/osos-lab). They are already decrypted,
+installed (https://github.com/RepriseOS/repriseos). They are already decrypted,
 so this needs neither DFU nor the device's key -- just the iPod mounted as a
 disk.
 
@@ -30,7 +30,7 @@ import os
 import sys
 
 HEADER = 0x800                  # the IMG1 header in front of the body
-PAYLOAD_BYTES = 0xf0000         # CFW_PAYLOAD_BYTES in osos-lab payload/native/layout.h
+PAYLOAD_BYTES = 0xf0000         # CFW_PAYLOAD_BYTES in RepriseOS payload/native/layout.h
 SYSINFO_OFFSET = 0x25100        # SYSINFO_OFFSET in reprise-bundle/src/assembly.rs
 SYSINFO_BYTES = 0x120
 LOADER_BYTES = 0x2b800

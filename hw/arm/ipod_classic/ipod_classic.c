@@ -925,7 +925,7 @@ static void ipod_classic_instance_init(Object *obj)
         "the machine is stopped.");
 
     /*
-     * The ARM926EJ-S cache model, measured against an iPod Classic running
+     * The ARM926EJ-S cache model, measured against an iPod classic running
      * a CPU benchmark at 216 MHz (alu, memcpy, pointer chase, framebuffer
      * fill, text; each within 5%): straight-line code that stays in the
      * caches retires about 209 million instructions a second (cpu-mips). A

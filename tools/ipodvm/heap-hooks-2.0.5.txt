@@ -1,4 +1,4 @@
-# Heap allocator hooks for the funcprof heap tracker in stock iPod Classic
+# Heap allocator hooks for the funcprof heap tracker in stock iPod classic
 # firmware 2.0.5 (`ipodvm launch --heap` with no hooks reads this file).
 # Format: 0xADDR KIND NAME, KIND = alloc/SIZE/HEAP, free/PTR/HEAP or
 # realloc/PTR/SIZE/HEAP (argument registers).

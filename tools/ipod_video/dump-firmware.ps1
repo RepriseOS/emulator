@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
+
 <#
 .SYNOPSIS
     Dumps the firmware partition of a connected iPod (PortalPlayer generations).
@@ -23,15 +24,16 @@
 
 .EXAMPLE
     Right-click the Start menu, pick "Terminal (Administrator)", then:
-    powershell -ExecutionPolicy Bypass -File C:\Desarrollo\qemu-ios\tools\ipod_video\dump-firmware.ps1
+    powershell -ExecutionPolicy Bypass -File tools\ipod_video\dump-firmware.ps1
 #>
 
 [CmdletBinding()]
 param(
-    [string]$Output = "C:\Desarrollo\qemu-ios\assets\ipod-video-fw.bin"
+    [string]$Output
 )
 
 $ErrorActionPreference = "Stop"
+if (-not $Output) { $Output = Join-Path $PSScriptRoot "..\..\assets\ipod-video-fw.bin" }
 
 function Fail($msg) {
     Write-Host ""

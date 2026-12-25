@@ -15,7 +15,7 @@ import struct
 from core import (GDB, QMP, Failure, asleep, check_panic, digest, is_blank, is_panic, press,
                   press_verified, run_dir, settle_frame)
 
-# Firmware 2.0.5, named as in revola's firmware/osos-2.0.5.h.
+# Firmware 2.0.5, named as in RepriseOS/reversing's osos-2.0.5.h.
 DRAW_STRING = 0x082883f8        # TextView_DrawString(view, text)
 MARQUEE_COLOR = 0x081a8f0c      # SITE_MarqueeTextView_DrawColor_call: r0 context, r4 view
 DRAW_UTF8 = 0x08259648          # GraphicsContext_DrawUtf8(context, text)
@@ -57,8 +57,8 @@ def drawn_strings(qmp):
     Every string the UI draws passes through TextView_DrawString, which leaves
     the view's graphics context holding the string's clip in screen
     coordinates. A scrolling (marquee) row's text is rendered once and only
-    passes the marquee site, with the clip already set. Text that RevolaOS
-    draws on a canvas goes to GraphicsContext_DrawUtf8 at the context's pen.
+    passes the marquee site, with the clip already set. Text that an
+    extension draws on a canvas goes to GraphicsContext_DrawUtf8 at the context's pen.
     Breakpoints on the three collect the redraw that follows
     View_InvalidateRect on the root view, called at the top of the UI loop;
     a canvas string's font is measured with calls at its breakpoint. The guest

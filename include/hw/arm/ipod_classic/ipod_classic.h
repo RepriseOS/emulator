@@ -3,7 +3,12 @@
  *
  * The memory map below is derived from Rockbox's register header
  * firmware/export/s5l87xx.h, resolved for CONFIG_CPU == S5L8702. See
- * docs/ipod/classic-hardware.md for the per-block notes.
+ * docs/ipod/classic-hardware.md for the blocks that have a model.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_H
@@ -56,9 +61,9 @@
 #define IRAM1_MEM_SIZE    0x00020000   /* 128 KB, only 64 KB on the S5L8720 */
 
 /*
- * The bootrom base is not documented by Rockbox (it never runs there). The
- * S5L8720 maps it at 0, and the S5L8702 reset vector is assumed to be the
- * same until we can check against a dump.
+ * The boot ROM is at 0x20000000 and is mapped at 0 after a reset, where the
+ * ARM core reads its vectors (freemyipod wiki, Boot_Process). This is the
+ * mapping at 0.
  */
 #define BOOTROM_MEM_BASE  0x00000000
 #define BOOTROM_MEM_SIZE  0x00020000

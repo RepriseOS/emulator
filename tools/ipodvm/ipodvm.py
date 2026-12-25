@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Launch, drive, read, navigate and profile emulated iPod Classic VMs.
+"""Launch, drive, read, navigate and profile emulated iPod classic VMs.
 
 `launch` boots a RepriseOS CFW image (body plus appended payload); the other
 commands work with whatever firmware the VM runs. Each VM lives in
@@ -242,7 +242,7 @@ def main():
                    help='report a Toshiba hard disk or an iFlash adapter and answer at its '
                         'speed (default: no rotation rate, host speed)')
     p.add_argument('--cpu', choices=core.CPU,
-                   help='ipod: run guest code as fast as an iPod Classic, with its clock '
+                   help='ipod: run guest code as fast as an iPod classic, with its clock '
                         'changes and caches modelled (default: host speed)')
     p.add_argument('--cpu-mips', type=int, metavar='N',
                    help='pace guest code at N million instructions per second')
@@ -286,7 +286,7 @@ def main():
     p.add_argument('--keep-themes', action='store_true',
                    help='keep packs already on the base disk')
     p.add_argument('--copy', action='append', default=[], metavar='SRC:/DEST',
-                   help='copy a file onto the disk, e.g. build/x.rvx:/Revola/x.rvx')
+                   help='copy a file onto the disk, e.g. build/x.rvx:/Reprise/Extensions/x.rvx')
     p.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
     p.set_defaults(func=lambda a: core.prepare_disk(
         a.base, a.out, a.themes, not a.keep_themes,

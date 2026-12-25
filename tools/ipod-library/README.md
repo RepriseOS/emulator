@@ -1,6 +1,6 @@
 # Synthetic music libraries
 
-`synthlib.py` generates a synthetic iPod Classic music library with cover
+`synthlib.py` generates a synthetic iPod classic music library with cover
 artwork for firmware 2.0.5, and `mkimage.py` turns it into a FAT32 disk
 image for QEMU. They exist to measure the firmware at library sizes no
 real test library has, for example the heap cost of ArtworkDB changes at 20,000

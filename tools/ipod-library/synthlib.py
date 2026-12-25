@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Generate a synthetic iPod Classic (firmware 2.0.5) music library with artwork.
+"""Generate a synthetic iPod classic (firmware 2.0.5) music library with artwork.
 
 The iTunesDB and ArtworkDB are written by iopenpod's `iPodDB.library` API, the
 public codec behind iPod Sync. All metadata and cover pixels are synthetic and

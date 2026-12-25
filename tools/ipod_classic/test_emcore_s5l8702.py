@@ -3,7 +3,7 @@
 """
 Offline tests for emcore_s5l8702.py -- no device required.
 
-The expected values are the ones observed on an iPod Classic 6G
+The expected values are the ones observed on an iPod classic 6G
 (emCORE Debugger v0.2.3 r859).
 Keeping them pinned here means a refactor of the response decoders cannot
 silently drift away from the real wire format.
@@ -33,7 +33,7 @@ class TestResponseDecoders(unittest.TestCase):
         self.assertEqual(v["swtypeid"], 2)          # 2 == "emCORE Debugger"
         self.assertEqual(v["hwtypeid"], 0x4C435049)
         # PLATFORM_ID 0x4c435049 is the little-endian packing of "IPCL"
-        # (emcore/target/ipodclassic/target.h:28) -- iPod Classic
+        # (emcore/target/ipodclassic/target.h:28) -- iPod classic
         self.assertEqual(struct.pack("<I", v["hwtypeid"]), b"IPCL")
 
     def test_packetsize(self):

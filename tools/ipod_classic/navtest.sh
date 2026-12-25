@@ -59,7 +59,7 @@
 #       evidence of going back; "changed back into the frame we came from" is.
 #
 # A KNOWN FLAKE, so that nobody spends an afternoon on it: SELECT is sometimes
-# thrown away by the guest. Measured with a dedicated run of five round trips
+# thrown away by the guest. Measured with a dedicated run of five round trips:
 # SELECT from the main menu landed 5 times out of 10, MENU 5
 # out of 5, with the wheel model reporting every packet queued and none dropped.
 # The cause is NOT found.
@@ -71,7 +71,7 @@
 # main menu, so 07/08 still show ~8 000 px of list movement -- the language
 # list really is moving -- with 0 px in the panel, and that reads like "the
 # preview pane is broken" when it is the correct behaviour for the screen we
-# are accidentally still on (s.18.5). Before believing any panel or MENU
+# are accidentally still on. Before believing any panel or MENU
 # failure below, check that 05-select is above 3 000 px.
 #
 # So: if this run fails at 05-select or ONLY at 09-into-music, repeat it before

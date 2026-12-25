@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Build an iPod Classic 6G disk image whose MBR is written in 4096-byte units.
+"""Build an iPod classic 6G disk image whose MBR is written in 4096-byte units.
 
 The retailOS locates the firmware partition in 0x0808f8f4: it reads ONE device
 block at block 0, checks 0xAA55 at +0x1FE, walks the four MBR entries looking
 for a type byte of 0x00 or 0x3F, and takes that entry's start/size *in device
-blocks*.  The device block on an iPod Classic is 4096 bytes (measured: the
+blocks*.  The device block on an iPod classic is 4096 bytes (measured: the
 first DMA read of every boot is 8 x 512-byte sectors at LBA 0), so the LBA
 fields in the partition table count 4096-byte blocks, not sectors.
 

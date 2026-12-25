@@ -231,7 +231,7 @@ static bool disp_alpha_on(void)
         const char *e = getenv("DISP_ALPHA");
         on = (e && *e && *e != '0') ? 1 : 0;
         if (on) {
-            fprintf(stderr, "DISP_ALPHA: capas compuestas de delante a atras con alfa\n");
+            fprintf(stderr, "DISP_ALPHA: layers combined front to back with alpha\n");
         }
     }
     return on == 1;

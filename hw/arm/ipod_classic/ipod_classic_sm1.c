@@ -813,7 +813,7 @@ static void sm1_irq_tick(void *opaque)
         /*
          * The line is a LEVEL, but a short one.
          *
-         * Holding it until the next 5 ms tick produced the storm in s11.41:
+         * Holding it until the next 5 ms tick produced an interrupt storm:
          * 4 raises, 789 182 handler entries even after any block read became an
          * acknowledge. That is ~197 000 re-entries inside one 5 ms window, which
          * is only possible because virtual time barely advances while the CPU

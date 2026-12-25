@@ -3,7 +3,7 @@
 """MCP server exposing ipodvm as tools (stdio, JSON-RPC 2.0, standard library only).
 
 Register with Claude Code, for example:
-    claude mcp add ipodvm -- python3 /path/to/qemu-ipod-classic/tools/ipodvm/mcp_server.py
+    claude mcp add ipodvm -- python3 /path/to/emulator/tools/ipodvm/mcp_server.py
 
 Every tool is a one-shot operation on a VM under /tmp/ipodvm, the same as the
 CLI. Progress goes to stderr; stdout carries only protocol messages.
@@ -66,7 +66,7 @@ TOOLS = [
                     'answer at its speed: seek, spin-up, transfer rate (default: no '
                     'rotation rate, host speed)'},
           'cpu': {'type': 'string', 'enum': list(core.CPU),
-                  'description': 'ipod: run guest code as fast as an iPod Classic, with '
+                  'description': 'ipod: run guest code as fast as an iPod classic, with '
                   'its clock changes and caches modelled (default: host speed)'},
           'cpu_mips': {'type': 'integer', 'minimum': 1, 'maximum': 1000000,
                        'description': 'pace guest code at N million instructions per second'},

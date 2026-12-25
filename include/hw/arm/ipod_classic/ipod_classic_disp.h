@@ -133,7 +133,7 @@
  * measured. Table 0 is taken as red, 1 green, 2 blue. That is INFERRED and
  * unverified on hardware: the firmware's writer carries no colour names and
  * Apple only ever loads three identical identity ramps, so nothing in the osos
- * pins a table to a channel. RevolaOS's Night Shift scales green and blue down
+ * pins a table to a channel. RepriseOS's Night Shift scales green and blue down
  * under the same assumption, which is why modelling the tables shows anything
  * -- and also why its warm picture here cannot confirm the order.
  *

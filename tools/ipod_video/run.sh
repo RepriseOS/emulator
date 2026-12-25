@@ -24,7 +24,7 @@ ENTRY_APPLE=0
 case "${1:-rockbox}" in
     rockbox) entry=$ENTRY_ROCKBOX ;;
     apple)   entry=$ENTRY_APPLE ;;
-    *) echo "uso: $0 [rockbox|apple]" >&2; exit 1 ;;
+    *) echo "usage: $0 [rockbox|apple]" >&2; exit 1 ;;
 esac
 
 shift 2>/dev/null || true

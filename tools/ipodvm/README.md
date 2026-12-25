@@ -1,13 +1,13 @@
 # ipodvm
 
-Launch, drive, read, navigate and profile emulated iPod Classic VMs, from a
-shell or as MCP tools. `launch` boots a RepriseOS CFW image with the complete
-feature-test configuration from [AGENTS.md](../../AGENTS.md); the other
+Launch, drive, read, navigate and profile emulated iPod classic VMs, from a
+shell or as MCP tools. `launch` boots a RepriseOS image with the
+[playback settings](../../docs/ipod/options.md#playback-on-the-ipod-classic); the other
 commands work with whatever firmware the VM runs. Each command is a one-shot
 QMP client; there is no interactive control shell.
 
 ```sh
-alias ipodvm="python3 $PWD/tools/ipodvm/ipodvm.py"    # from qemu-ipod-classic
+alias ipodvm="python3 $PWD/tools/ipodvm/ipodvm.py"    # from this repository
 ipodvm disk --base /path/library.img --out /tmp/x/disk.img --themes build/x/themes
 ipodvm launch --firmware build/x/reprise.bin --disk /tmp/x/disk.img
 ipodvm goto "Settings/Theme"
@@ -170,7 +170,7 @@ number of the model is a property of `s5l8702.ata` (listed in
 the short `-global s5l8702.ata.spinup-ms=3000` form splits at the dot in the
 device name. Disk delays are guest time and follow `speed N`.
 
-`launch --cpu ipod` runs guest code as fast as an iPod Classic. The CPU
+`launch --cpu ipod` runs guest code as fast as an iPod classic. The CPU
 retires 209 million instructions a second at 216 MHz (QEMU
 `-icount mips=209,align=on`) and follows the clock the firmware sets: 216 MHz
 while it works, 18 MHz about ten seconds after the last input. A model of the
@@ -226,7 +226,7 @@ Text is what the firmware draws, in any language and complete even where the
 screen truncates or scrolls it. A read stops the guest at the top of its UI
 loop, calls `View_InvalidateRect` on the root view and collects every string
 of the redraw that follows with breakpoints on `TextView_DrawString`, the
-marquee draw and `GraphicsContext_DrawUtf8` (RevolaOS canvas pages); no
+marquee draw and `GraphicsContext_DrawUtf8` (extension canvas pages); no
 breakpoint stays behind. It takes 0.1 to 0.3 s, during which live audio can
 gap. A paused guest runs a frame or two and stays stopped.
 The addresses are those of firmware 2.0.5; other firmware gives no text.
@@ -362,7 +362,7 @@ hit.
 ## MCP server
 
 ```sh
-claude mcp add ipodvm -- python3 /path/to/qemu-ipod-classic/tools/ipodvm/mcp_server.py
+claude mcp add ipodvm -- python3 /path/to/emulator/tools/ipodvm/mcp_server.py
 ```
 
 Tools: `disk_prepare`, `vm_launch` (`repo` names the firmware repository;

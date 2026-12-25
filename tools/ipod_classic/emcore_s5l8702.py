@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """
 emcore_s5l8702.py -- self-contained client for the emCORE USB debugger on an
-iPod Classic 6G (Samsung S5L8702), speaking the *pre-r891* monitor protocol.
+iPod classic 6G (Samsung S5L8702), speaking the *pre-r891* monitor protocol.
 
 Why this file exists
 --------------------

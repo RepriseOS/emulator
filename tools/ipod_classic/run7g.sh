@@ -13,7 +13,7 @@
 # DISK=<image> picks another disk, e.g. one with music from mkmusic.sh.
 # AUDIO_BACKEND=<qemu audio driver> overrides sdl (macOS) / pa (Linux).
 #
-# The payload goes to 0x08b3c000 (CFW_PAYLOAD_BASE in osos-lab for 2.0.5): on the
+# The payload goes to 0x08b3c000 (CFW_PAYLOAD_BASE in RepriseOS for 2.0.5): on the
 # device the companion loader copies it there before entering the OS.
 # sysinfo= is not optional on 2.0.x: it reboots to "softupdt" unless the
 # hardware id is 0x0013xxxx with a low half of 0x300 or more.

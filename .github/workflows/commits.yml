@@ -1,0 +1,31 @@
+name: commits
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  subjects:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: tree:0
+      - name: Check commit subjects
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # A push without a known parent checks its last commit only: the
+          # history holds QEMU's commits.
+          git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE="$HEAD^"
+          subjects=$(git log --no-merges --format=%s "$BASE..$HEAD")
+          [ -n "$subjects" ] || exit 0
+          status=0
+          while IFS= read -r subject; do
+            printf '%s\n' "$subject" | .githooks/commit-msg /dev/stdin >/dev/null 2>&1 || {
+              echo "bad subject: $subject"; status=1; }
+          done <<< "$subjects"
+          exit $status
