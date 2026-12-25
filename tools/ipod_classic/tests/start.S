@@ -6,6 +6,8 @@
  * though, and on the S5L8702 that address aliases IRAM0 -- Rockbox's crt0.S
  * says as much: "copy vector section to start of IRAM0 (it will be mapped to
  * 0x0)". So the first thing we do is install a vector table there.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
     .section .text.start, "ax"

@@ -25,6 +25,16 @@
  *     would otherwise try to upload it too, counts the panel as powered.
  *
  * See docs/ipod/video-hardware.md.
+ *
+ * Based on Rockbox's firmware/export/pp5020.h by Thom Johansen;
+ * firmware/target/arm/ipod/button-clickwheel.c by Daniel Stenberg and Bernard
+ * Leach; firmware/target/arm/ipod/video/lcd-video.c by Bernard Leach; and, in
+ * firmware/target/arm/pp/, system-pp502x.c by Alan Korr, crt0-pp.S by Linus
+ * Nielsen Feltzing, Daniel Palffy and Bernard Leach, usb-fw-pp502x.c by Linus
+ * Nielsen Feltzing and Adam Johnston, debug-pp.c by Dave Chapman and
+ * kernel-pp.c by Björn Stenberg.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

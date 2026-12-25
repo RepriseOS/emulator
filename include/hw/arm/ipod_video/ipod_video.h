@@ -4,6 +4,14 @@
  * Addresses come from Rockbox's firmware/export/pp5020.h and the boot model
  * from bootloader/ipod.c. See docs/ipod/video-hardware.md for the notes on
  * each block.
+ *
+ * Based on Rockbox's firmware/export/pp5020.h by Thom Johansen;
+ * bootloader/ipod.c by Dave Chapman; firmware/target/arm/pp/crt0-pp.S by Linus
+ * Nielsen Feltzing, Daniel Palffy and Bernard Leach; firmware/export/hwcompat.h
+ * by Linus Nielsen Feltzing. SysInfo location based on iPodLinux's
+ * ipodloader2/ipodhw.c.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_VIDEO_H

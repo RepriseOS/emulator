@@ -5,6 +5,11 @@
  * hw/arm/ipod_video/ipod_video_vc.c for the VideoCore host interface that
  * rides on top of it, and docs/ipod/video-hardware.md for where it sits in the
  * memory map.
+ *
+ * Based on Rockbox's firmware/target/arm/ipod/video/lcd-video.c by Bernard
+ * Leach.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_VIDEO_BCM_H

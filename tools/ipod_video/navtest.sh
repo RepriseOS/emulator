@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Drive the iPod-Video machine and prove the UI responds to the click wheel.
 #
 #   navtest.sh [outdir]

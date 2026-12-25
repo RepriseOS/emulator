@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """VM lifecycle, input, screenshots and profiling for iPod Classic RepriseOS VMs.
 
 Functions return plain data and report progress through `log` (stderr), so

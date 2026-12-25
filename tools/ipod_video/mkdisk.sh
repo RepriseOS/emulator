@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Build a disk image for the iPod-Video machine.
 #
 # The result has the same layout as a real iPod: an MBR, then the firmware

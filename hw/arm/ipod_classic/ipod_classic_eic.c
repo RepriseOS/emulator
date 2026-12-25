@@ -29,6 +29,11 @@
  * while the line is still active. Only pins with a connected source can set
  * INTSTAT, so every other pin behaves as it did with the block unimplemented.
  * Other offsets read zero and log under -d unimp.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/s5l8702/gpio-s5l8702.c by Cástor Muñoz.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

@@ -13,6 +13,11 @@
  * init is the same shape), so a register file with honest readback is all the
  * firmware needs. Nothing in either driver reads CHIPVERSION (0x01), but it is
  * seeded with a plausible id in case a future path checks it.
+ *
+ * Based on Rockbox's firmware/export/cs42l55.h and
+ * firmware/target/arm/s5l8702/ipod6g/cscodec-6g.c by Michael Sparmann.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_CS42L55_H

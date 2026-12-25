@@ -8,6 +8,13 @@
  * -d unimp tells us exactly what the guest reaches for next.
  *
  * See docs/ipod/classic-hardware.md for the memory map and what is modelled.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/s5l8702/dma-s5l8702.h by Cástor Muñoz;
+ * firmware/target/arm/s5l8702/crt0.S by Marcoen Hirschberg and Denes
+ * Balatoni; firmware/target/arm/s5l8702/clocking-s5l8702.c by Cástor Muñoz.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

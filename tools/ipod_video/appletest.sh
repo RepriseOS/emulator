@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Drive the iPod-Video machine with Apple's own firmware and prove it draws
 # and navigates.
 #

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Serial accessory for the emulated iPod: the far end of the dock connector.
 
 The machine's UART model (hw/arm/ipod_classic/ipod_classic_uart.c) carries

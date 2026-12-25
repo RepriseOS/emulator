@@ -62,6 +62,8 @@
  *   the hit but refuses the (unreliable) register read and warns once.
  *
  * License: GNU GPL, version 2 or later (see COPYING).
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <glib.h>
 #include <inttypes.h>

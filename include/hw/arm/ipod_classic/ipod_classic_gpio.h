@@ -77,6 +77,11 @@
  * 0x000e020e to lock, 0x000e0202 and 0x000e0402 to unlock), and its standby
  * path parks the same two pins. The "wheel-lines" output is high while both
  * are in function 2; the click wheel model takes no input while it is low.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/s5l8702/gpio-s5l8702.c by Cástor Muñoz.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_GPIO_H

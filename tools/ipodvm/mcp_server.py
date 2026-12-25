@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
 """MCP server exposing ipodvm as tools (stdio, JSON-RPC 2.0, standard library only).
 
 Register with Claude Code, for example:

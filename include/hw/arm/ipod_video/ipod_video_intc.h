@@ -1,5 +1,10 @@
 /*
  * PP502x interrupt controller. See hw/arm/ipod_video/ipod_video_intc.c.
+ *
+ * Based on Rockbox's firmware/export/pp5020.h by Thom Johansen;
+ * firmware/target/arm/pp/system-pp502x.c by Alan Korr.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_VIDEO_INTC_H

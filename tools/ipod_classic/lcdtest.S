@@ -12,6 +12,8 @@
  *   arm-none-eabi-as -o lcdtest.o lcdtest.S
  *   arm-none-eabi-objcopy -O binary lcdtest.o lcdtest.bin
  *   qemu-system-arm -M iPod-Classic -kernel lcdtest.bin ...
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
         .arm
         .text

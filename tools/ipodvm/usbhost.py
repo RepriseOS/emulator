@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """USB host for the emulated iPod: the computer end of the cable.
 
 The machine's OTG model (hw/arm/ipod_classic/ipod_classic_usb_otg.c) speaks a

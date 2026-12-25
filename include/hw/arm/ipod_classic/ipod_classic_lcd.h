@@ -30,6 +30,12 @@
  * s5l87xx.h records the reset value as 0x0106, i.e. bits 1, 2 and 8 set and
  * bit 4 clear -- idle and not busy, which is consistent with the above. What
  * bits 2 and 8 mean is UNDETERMINED; no driver we have tests them.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/s5l8702/lcd-s5l8702.c and
+ * firmware/target/arm/s5l8702/ipod6g/lcd-6g.c by Dave Chapman.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_LCD_H

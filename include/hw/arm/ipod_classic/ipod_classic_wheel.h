@@ -152,6 +152,12 @@
  * services ONE interrupt per entry and returns, so a level that stays high is
  * re-taken immediately -- which is what drains a FIFO with more than one
  * packet in it.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/ipod/button-clickwheel.c by Daniel
+ * Stenberg and Bernard Leach.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_WHEEL_H

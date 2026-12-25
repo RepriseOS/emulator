@@ -50,6 +50,11 @@
  *
  * What is not modelled: TV out, YUV blitting, sleep, and the direction where
  * the VideoCore speaks first.
+ *
+ * Based on Rockbox's firmware/target/arm/ipod/video/lcd-video.c by Bernard
+ * Leach.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

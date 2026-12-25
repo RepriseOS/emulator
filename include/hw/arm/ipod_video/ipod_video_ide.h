@@ -6,6 +6,12 @@
  * Addresses come from Rockbox's firmware/export/pp5020.h and
  * firmware/target/arm/pp/ata-target.h; the DMA sequence is from
  * firmware/target/arm/pp/ata-pp5020.c.
+ *
+ * Based on Rockbox's firmware/export/pp5020.h by Thom Johansen;
+ * firmware/target/arm/pp/ata-pp5020.c and firmware/target/arm/pp/ata-target.h
+ * by Barry Wardell.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_VIDEO_IDE_H

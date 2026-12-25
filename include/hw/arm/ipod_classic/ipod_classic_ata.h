@@ -28,6 +28,12 @@
  * on their own would work by accident for writes and never for reads.
  *
  * Register names and offsets from Rockbox firmware/export/s5l87xx.h.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/s5l8702/ipod6g/storage_ata-6g.c by Dave
+ * Chapman.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_ATA_H

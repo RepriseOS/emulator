@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
 """
 emcore_s5l8702.py -- self-contained client for the emCORE USB debugger on an
 iPod Classic 6G (Samsung S5L8702), speaking the *pre-r891* monitor protocol.
@@ -65,7 +66,8 @@ CMD_FREE          = 56
 
 RESPONSE = {0: "INVALID", 1: "OK", 2: "UNSUPPORTED", 3: "BUSY"}
 
-# hwkeyaes key indices, from Rockbox firmware/target/arm/s5l8702/crypto-s5l8702.h
+# hwkeyaes key indices, based on Rockbox's
+# firmware/target/arm/s5l8702/crypto-s5l8702.h by Michael Sparmann.
 KEY_GID = 1  # HWKEYAES_GKEY -- per-model key fused into the SoC; encrypts osos
 KEY_UID = 2  # HWKEYAES_UKEY -- per-device unique key
 
@@ -169,8 +171,9 @@ class Emcore:
     def _alignsplit(addr, size, blksize, align):
         """Split a transfer into (head, body, tail) so the body is DMA-aligned.
 
-        Lifted from libemcore.Emcore._alignsplit (r859) -- the device's DMA path
-        requires 16-byte alignment, the command-pipe path does not.
+        Adapted from Emcore._alignsplit in emCORE's libemcore (r859) by
+        TheSeven, benedikt93 and Farthen, GPL-2.0-or-later. The device's DMA
+        path requires 16-byte alignment, the command-pipe path does not.
         """
         if size <= blksize:
             return (size, 0, 0)

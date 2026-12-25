@@ -23,6 +23,8 @@
  * rather than printed, and the totals go out at exit. Independently of the
  * trace, the FIRST source-address write of a run is announced on stderr: that
  * is the event the whole display investigation waited for.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

@@ -147,6 +147,8 @@
  * because the user interface dies for want of fonts long before it composes
  * anything), so it draws nothing and the panel stays black. That is the guest's
  * behaviour, not the model's. Set DISPTRACE=1 to watch the registers.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_DISP_H

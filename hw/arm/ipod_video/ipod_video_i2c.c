@@ -41,6 +41,10 @@
  * 1..6, and the four registers at +0x20/+0x2c/+0x30/+0x3c that Apple's
  * 0xf910c writes -- its only caller is guarded by a byte that nothing else in
  * the image ever sets, so it is unreachable in this firmware.
+ *
+ * Based on Rockbox's firmware/target/arm/pp/i2c-pp.c by Bernard Leach.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

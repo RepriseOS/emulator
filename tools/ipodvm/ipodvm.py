@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Launch, drive, read, navigate and profile emulated iPod Classic VMs.
 
 `launch` boots a RepriseOS CFW image (body plus appended payload); the other

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Read the iPod screen as structured data and navigate menus by name.
 
 Text is the strings the firmware draws in one full redraw, collected with

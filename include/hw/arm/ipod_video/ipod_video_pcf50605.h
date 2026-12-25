@@ -1,6 +1,13 @@
 /*
  * NXP PCF50605 power management unit, the chip on the iPod 5G's I2C bus at
  * 7-bit address 0x08. See hw/arm/ipod_video/ipod_video_pcf50605.c.
+ *
+ * Based on Rockbox's firmware/export/pcf5060x.h by Rob Purchase;
+ * firmware/target/arm/ipod/adc-ipod-pcf.c by Linus Nielsen Feltzing;
+ * firmware/drivers/rtc/rtc_pcf50605.c by Linus Nielsen Feltzing, Uwe Freese
+ * and Laurent Baum.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_VIDEO_PCF50605_H

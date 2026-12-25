@@ -55,6 +55,11 @@
  * keeps Rockbox's audio path behaving exactly as it did before this file
  * existed: it sets WAIT_REQ, so nothing happens, which is what happened when
  * these registers were an unimplemented stub.
+ *
+ * Based on Rockbox's firmware/export/pp5020.h by Thom Johansen;
+ * firmware/target/arm/pp/pcm-pp.c by Michael Sevakis.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

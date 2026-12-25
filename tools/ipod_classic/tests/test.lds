@@ -2,6 +2,8 @@
  * Link the bare-metal tests to run from SDRAM, where the machine's -kernel
  * path drops the image and where the firmware directory of a real .ipsw says
  * the osos image loads (addr = 0x08000000).
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 ENTRY(_start)

@@ -21,6 +21,12 @@
  *
  * Format (VERIFIED, both reports): 16-bit, stereo (L/R interleaved), 44100 Hz by
  * default. MCLK = 12 MHz, so I2SCLKDIV = 12e6 / samplerate.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/s5l8702/pcm-s5l8702.c by Michael
+ * Sparmann; firmware/target/arm/s5l8702/dma-s5l8702.h by Cástor Muñoz.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_I2S_H

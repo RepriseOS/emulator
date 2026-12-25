@@ -5,6 +5,12 @@
  * layout comes from. Only interval mode is modelled, which is the only mode
  * Rockbox uses; anything else is logged as unimplemented rather than silently
  * doing the wrong thing.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/s5l8702/timer-s5l8702.c and
+ * firmware/target/arm/s5l8702/kernel-s5l8702.c by Bertrik Sikken.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

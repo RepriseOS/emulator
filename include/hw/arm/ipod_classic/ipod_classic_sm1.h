@@ -16,6 +16,8 @@
  * from the writes) so ANY bring-up path -- the codec bring-up 0x0808170c or the
  * start/resume 0x08017378 -- completes without spinning, rather than the old
  * hand-faked "return magic + return bit2" window.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_SM1_H

@@ -4,6 +4,11 @@
  * See hw/arm/ipod_video/ipod_video_dma.c for the register map and where each
  * bit comes from, and docs/ipod/video-hardware.md for the two blocks and their
  * interrupt lines.
+ *
+ * Based on Rockbox's firmware/export/pp5020.h by Thom Johansen;
+ * firmware/target/arm/pp/pcm-pp.c by Michael Sevakis.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_VIDEO_DMA_H

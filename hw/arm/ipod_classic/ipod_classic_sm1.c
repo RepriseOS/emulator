@@ -49,6 +49,8 @@
  * reads SM1, and boot/navigation never enter the bring-up, so both are byte-for-
  * byte unchanged (the block was a zero window for them and, outside +0xc80/
  * +0xa98/+0x400/sub-state, still reads zero).
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

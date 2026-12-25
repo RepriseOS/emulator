@@ -11,6 +11,11 @@
  * (read reg, change some bits, write it back) come out right. While this slave
  * did not exist the retailOS's writes to 0x4A were NACKed and every cscodec_read
  * returned bus garbage.
+ *
+ * Based on Rockbox's firmware/export/cs42l55.h and
+ * firmware/target/arm/s5l8702/ipod6g/cscodec-6g.c by Michael Sparmann.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

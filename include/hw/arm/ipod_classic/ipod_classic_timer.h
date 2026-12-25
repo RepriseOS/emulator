@@ -5,6 +5,12 @@
  * IRQ 7. Register layout and semantics from Rockbox: the block comment above
  * TSTAT in firmware/export/s5l87xx.h, plus the two drivers that actually
  * drive it, timer-s5l8702.c (timer F) and kernel-s5l8702.c (timer B).
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/s5l8702/timer-s5l8702.c and
+ * firmware/target/arm/s5l8702/kernel-s5l8702.c by Bertrik Sikken.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_TIMER_H

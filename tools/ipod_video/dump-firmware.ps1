@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 <#
 .SYNOPSIS
     Dumps the firmware partition of a connected iPod (PortalPlayer generations).

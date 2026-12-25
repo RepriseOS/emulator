@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Build a disk image with a music library on it, on macOS or Linux, without
 # mounting anything: libgpod writes iPod_Control into a plain directory and
 # mtools copies that into a fresh FAT32 image.

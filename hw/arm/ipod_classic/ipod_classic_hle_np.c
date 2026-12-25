@@ -41,6 +41,8 @@
  * play: decoder_obj=0x0ba9a8a4 vt=0x088d1948
  * ctx=[obj+0x34] gate[ctx+0x60]=0x4 reader=[ctx+0x48] decode-step=0x081232d8;
  * copy src descr [0x088890cc]=0x08889098; copy gate [0x0bb12eb9].
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

@@ -8,6 +8,13 @@
  * The I2C address is 0xe6 as both drivers write it, i.e. the 8-bit form with
  * the read/write bit already in place. Rockbox says so in pmu-6g.c:
  * "i2c_read(0, 0xe6, ...)". The 7-bit address QEMU's i2c core wants is 0x73.
+ *
+ * Based on Rockbox's firmware/export/pcf5063x.h by Harald Welte (Openmoko,
+ * Inc.); firmware/target/arm/s5l8702/ipod6g/pmu-target.h by Michael Sparmann;
+ * firmware/target/arm/s5l8702/ipod6g/pmu-6g.c by Rafaël Carré;
+ * firmware/target/arm/s5l8702/ipod6g/adc-6g.c by Bertrik Sikken.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_PMU_H

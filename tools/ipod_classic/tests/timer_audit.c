@@ -28,6 +28,14 @@
  * Build with tools/ipod_classic/tests/build.sh, run with:
  *   qemu-system-arm -M iPod-Classic -kernel timer_audit.bin \
  *       -display none -monitor none -serial stdio
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/s5l8702/timer-s5l8702.c and
+ * kernel-s5l8702.c by Bertrik Sikken. usec_timer_init() is adapted from
+ * Rockbox's firmware/target/arm/s5l8702/clocking-s5l8702.c by Cástor Muñoz,
+ * GPL-2.0-or-later.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include <stdint.h>

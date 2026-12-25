@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Run the iPod-Video machine.
 #
 #   run.sh rockbox   boot the Rockbox bootloader out of the osos image

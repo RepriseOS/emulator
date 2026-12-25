@@ -2,6 +2,8 @@
  * HLE "Now Playing" host overlay for the iPod classic 6G retailOS.
  * See hw/arm/ipod_classic/ipod_classic_np_overlay.c. Entirely gated by the
  * HLE_NP_OVERLAY environment variable; a default build installs nothing.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #ifndef IPOD_CLASSIC_NP_OVERLAY_H
 #define IPOD_CLASSIC_NP_OVERLAY_H

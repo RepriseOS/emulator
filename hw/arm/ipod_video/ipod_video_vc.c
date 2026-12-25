@@ -55,6 +55,8 @@
  * 0x1239b8, which waits on an event at [0x1081eca8] that nothing in seven
  * megabytes writes -- it must come from the BCM's interrupt line, which is
  * UNDETERMINED and not connected. So the VideoCore here never speaks first.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

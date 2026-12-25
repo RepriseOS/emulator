@@ -14,6 +14,8 @@
  * guest's own I2S. Everything is gated by HLE_AUDIO_DATAPATH; unset, this file
  * installs nothing and the machine is byte-for-byte the baseline (Rockbox and
  * navtest untouched).
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #ifndef IPOD_CLASSIC_HLE_AUDIO_H
 #define IPOD_CLASSIC_HLE_AUDIO_H

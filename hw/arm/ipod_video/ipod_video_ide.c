@@ -23,6 +23,12 @@
  * after it. So start_dma cannot run the transfer, it can only latch the
  * callback the IDE core hands us; the write of the go bit is what fires it.
  * This is the same split the PCI bus-master IDE uses, for the same reason.
+ *
+ * Based on Rockbox's firmware/export/pp5020.h by Thom Johansen;
+ * firmware/target/arm/pp/ata-pp5020.c and firmware/target/arm/pp/ata-target.h
+ * by Barry Wardell.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

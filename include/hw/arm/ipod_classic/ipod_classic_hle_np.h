@@ -3,6 +3,8 @@
  * See hw/arm/ipod_classic/ipod_classic_hle_np.c.
  * Entirely gated by the HLE_NP environment variable; a default build installs
  * nothing.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #ifndef IPOD_CLASSIC_HLE_NP_H
 #define IPOD_CLASSIC_HLE_NP_H

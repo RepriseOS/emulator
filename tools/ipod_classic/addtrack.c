@@ -10,6 +10,8 @@
  * itdb_init_ipod() lays out iPod_Control and writes the device files; each
  * track is copied in and added to the master playlist; itdb_write() emits
  * iTunesDB and, for the models that need it, its hash.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include <gpod/itdb.h>

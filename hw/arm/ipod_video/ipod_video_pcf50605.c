@@ -56,6 +56,16 @@
  *     20-35 us before it starts polling. Rockbox does not wait at all
  *     (adc-ipod-pcf.c writes ADCC2 and reads ADCS1/ADCS2 straight after), so
  *     the result has to be there by the time the write returns anyway.
+ *
+ * Based on Rockbox's firmware/export/pcf5060x.h by Rob Purchase;
+ * firmware/target/arm/ipod/adc-ipod-pcf.c by Linus Nielsen Feltzing;
+ * firmware/drivers/rtc/rtc_pcf50605.c by Linus Nielsen Feltzing, Uwe Freese
+ * and Laurent Baum; firmware/drivers/pcf50606.c by Rob Purchase;
+ * firmware/target/arm/ipod/powermgmt-ipod-pcf.c by Heikki Hannikainen, Uwe
+ * Freese and Gerald Van Baren. A/D converter bits based on OpenMoko's
+ * pcf50606.h.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

@@ -27,6 +27,13 @@
  * same pattern as DISPTRACE=1/ATATRACE=1. Independently of the trace, the FIRST
  * non-zero PCM sample of a run is announced on stderr -- that is the event the
  * whole audio investigation waited for.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/s5l8702/pcm-s5l8702.c by Michael
+ * Sparmann; firmware/target/arm/s5l8702/dma-s5l8702.h by Cástor Muñoz. Live
+ * audio output based on QEMU's hw/audio/lm4549.c by Mathieu Sonet.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

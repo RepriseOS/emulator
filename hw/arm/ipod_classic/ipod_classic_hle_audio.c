@@ -60,6 +60,8 @@
  *   HLE_AUDIO_MAX_SECONDS=N decode only the first N seconds of a track; frames
  *                          past them play as silence (long test files would
  *                          otherwise need hours of PCM in host memory)
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

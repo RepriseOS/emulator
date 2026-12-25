@@ -4,6 +4,10 @@
  * Register map from Rockbox's firmware/target/arm/pp/i2c-pp.c (which in turn
  * comes from iPodLinux's arch/armnommu/mach-ipod/hardware.c) and from Apple's
  * own driver in apple_retailos.bin. See hw/arm/ipod_video/ipod_video_i2c.c.
+ *
+ * Based on Rockbox's firmware/target/arm/pp/i2c-pp.c by Bernard Leach.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_VIDEO_I2C_H

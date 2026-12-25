@@ -15,6 +15,11 @@
  * ipod_video_machine_init. (This used to say the COP was not modelled and its
  * line went nowhere. That stopped being true when the second core went in, and
  * the stale comment outlived it by several rounds of debugging.)
+ *
+ * Based on Rockbox's firmware/export/pp5020.h by Thom Johansen;
+ * firmware/target/arm/pp/system-pp502x.c by Alan Korr.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

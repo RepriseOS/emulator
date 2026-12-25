@@ -3,6 +3,11 @@
  *
  * See include/hw/arm/ipod_classic/ipod_classic_i2c.h for the register map and
  * for why the "go" bit and the interrupt flag live in different registers.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/s5l8702/i2c-s5l8702.c by Bertrik Sikken.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

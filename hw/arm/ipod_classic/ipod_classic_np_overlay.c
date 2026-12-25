@@ -19,6 +19,8 @@
  * lcd/wheel forwarders are no-ops (byte-identical default build). Needs
  * HLE_AUDIO_DATAPATH (audio+position+track) and HLE_AUDIO_SUSTAIN (so the guest
  * watchdog does not reboot mid-song).
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

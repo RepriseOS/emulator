@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Boot RepriseOS (Apple firmware 2.0.5) on the iPod-Classic machine, macOS or Linux.
 #
 #   tools/ipod_classic/run7g.sh [extra qemu args]

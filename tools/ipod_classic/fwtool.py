@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Parse and extract iPod Classic 6G (S5L8702) firmware images.
 
 Handles two nested container formats:

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Build an iPod Classic 6G disk image whose MBR is written in 4096-byte units.
 
 The retailOS locates the firmware partition in 0x0808f8f4: it reads ONE device

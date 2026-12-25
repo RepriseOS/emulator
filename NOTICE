@@ -1,0 +1,54 @@
+RepriseOS Emulator
+
+QEMU 8.2.0 (https://www.qemu.org) with machines for the iPod classic and the
+iPod Video. QEMU as a whole is GPL-2.0. See LICENSE for the terms of its
+parts, COPYING for the GPL and COPYING.LIB for the LGPL. The files added here
+are GPL-2.0-or-later unless their header says otherwise.
+
+Contributors are recorded in this repository's git history. Files that carry
+an "Adapted from", "Based on" or copyright header keep that header.
+
+The emulator is built on these forks of QEMU:
+
+- qemu-ios by Martijn de Vos (https://github.com/devos50/qemu-ios): the iPod
+  touch machine this fork started from. The register map of the SHA-1 model
+  and changes to the PL080 model and the SDL window come from it.
+- qemu-ipod-classic by David Montero Crespo
+  (https://github.com/davidmonterocrespo24/qemu-ipod-classic): the iPod classic
+  and iPod Video machines, their first tools and the pctrace plugin.
+- qemu-ipod-classic by Micaela Angeli
+  (https://github.com/mica-angeli/qemu-ipod-classic): support for firmware
+  2.0.5 and RepriseOS with its start script, playback, and the SHA-1
+  compression function.
+- qemu-ipod-classic by Joel Heaps
+  (https://github.com/joelheaps/qemu-ipod-classic): the click wheel queue and
+  mouse input.
+
+Third-party work included or built upon:
+
+- PL192 interrupt controller (hw/intc/pl192.c): Copyright (c) 2009 Samsung
+  Electronics, contributed by Kirill Batuzov, received through qemu-ios.
+- Rockbox (https://www.rockbox.org): register maps, driver behaviour and boot
+  steps of both iPods. The device models name the files and their authors.
+  No Rockbox code is compiled into QEMU. Some comments quote single lines,
+  and tools/ipod_classic/tests/timer_audit.c adapts one function.
+  GPL-2.0-or-later.
+- OpenMoko's pcf50606.h: register bits of the iPod Video's power chip.
+- emCORE by TheSeven, benedikt93 and Farthen
+  (https://github.com/freemyipod/freemyipod): one function in
+  tools/ipod_classic/emcore_s5l8702.py and the USB protocol it speaks.
+  GPL-2.0-or-later.
+- iPodLinux ipodloader2: where the iPod Video keeps its SysInfo block. GPL-2.0.
+- The S5L8702 QEMU work of freemyipod (https://github.com/freemyipod/qemu):
+  reference for hardware behaviour. No code from it is included.
+
+Programs that the tools use and this repository does not contain:
+
+- FFmpeg (https://ffmpeg.org): decodes the music that a VM plays.
+- iopenpod (https://pypi.org/project/iopenpod/): writes the databases in
+  tools/ipod-library. GPL-3.0-or-later.
+- libgpod: writes the database in tools/ipod_classic/mkmusic.sh.
+
+No Apple firmware ships in this repository. The tools read firmware that the
+user takes from their own iPod. iPod and Apple are trademarks of Apple Inc.
+This project is not affiliated with Apple.

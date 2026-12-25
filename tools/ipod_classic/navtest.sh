@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # navtest.sh -- prove that Apple's retailOS on the iPod-Classic machine reacts
 # to the click wheel AND to the MENU button, and give tomorrow a way to notice
 # when it stops.

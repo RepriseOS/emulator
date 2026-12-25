@@ -27,6 +27,11 @@
  * write, and the interrupt lives in a different register from the flow
  * control. Getting those two the wrong way round is what makes an I2C model
  * that looks right hang the guest.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/s5l8702/i2c-s5l8702.c by Bertrik Sikken.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #ifndef HW_ARM_IPOD_CLASSIC_I2C_H

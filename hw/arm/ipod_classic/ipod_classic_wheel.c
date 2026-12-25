@@ -28,6 +28,12 @@
  * time the line is raised, and prints totals at exit -- announcing the first
  * of each rather than every one, because stderr is where the firmware's own
  * semihosting output goes and it has to stay readable.
+ *
+ * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
+ * van Adrichem; firmware/target/arm/ipod/button-clickwheel.c by Daniel
+ * Stenberg and Bernard Leach.
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"

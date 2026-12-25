@@ -110,6 +110,8 @@
  * the blocks allocated since the last reset that are still live ("leaks").
  *
  * License: GNU GPL, version 2 or later (see COPYING).
+ *
+ * SPDX-License-Identifier: GPL-2.0-or-later
  */
 #include <errno.h>
 #include <fcntl.h>
