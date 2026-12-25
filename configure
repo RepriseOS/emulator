@@ -1747,9 +1747,8 @@ if test "$skip_meson" = no; then
   # Upstream turns -Werror on by default for git builds on Linux and Windows.
   # It does so by writing the built-in option into the native file, which then
   # overrides an explicit -Dwerror=false on the meson command line, so
-  # ./configure --disable-werror has no effect. The qemu-ios device models do
-  # not build warning-clean (unused locals, hwaddr printed with %x, shadowed
-  # parameters), so this fork leaves -Werror off unless it is asked for.
+  # ./configure --disable-werror has no effect. This fork leaves -Werror off
+  # unless it is asked for, so a newer compiler's warnings do not stop a build.
   echo "# environment defaults, can still be overridden on " >> $cross
   echo "# the command line" >> $cross
   echo "[project options]" >> $cross

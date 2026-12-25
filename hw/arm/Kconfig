@@ -680,11 +680,6 @@ config ARMSSE
     select SSE_COUNTER
     select SSE_TIMER
 
-config IPOD_TOUCH_2G
-     bool
-     select IPOD_TOUCH_2G
-     select PL192
-
 config IPOD_VIDEO_5G
      bool
      select UNIMP
@@ -711,7 +706,3 @@ config IPOD_CLASSIC_6G
      # The disk is a standard ATA task file behind the SoC's own bridge, so we
      # drive QEMU's IDE core ourselves.
      select IDE_QDEV
-     # The S5L8702 shares its clock, GPIO, I2C, SPI, SHA1 and USB blocks with
-     # the S5L8720, so we borrow those device models rather than duplicating
-     # them. This pulls in the iPod Touch 2G sources that define them.
-     select IPOD_TOUCH_2G

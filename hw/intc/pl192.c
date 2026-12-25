@@ -12,8 +12,6 @@
 #include "qapi/error.h"
 #include "hw/intc/pl192.h"
 
-extern CPUState *getMainCpuEnv(void);
-
 
 static void pl192_update(PL192State *);
 

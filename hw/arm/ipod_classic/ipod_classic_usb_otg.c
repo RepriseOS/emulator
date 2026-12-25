@@ -32,7 +32,7 @@
  * The GHWCFG values are ASSUMED until read from a 6G. They follow what
  * Rockbox's driver expects of this SoC (s5l87xx.h: 9 endpoints, internal DMA,
  * dedicated FIFOs, the endpoint direction map in its comment), with
- * GHWCFG2/3 from the S5L8720 values in ipod_touch_2g.c.
+ * GHWCFG2/3 from the S5L8720 values in devos50/qemu-ios.
  *
  * HOST LINK. A chardev carries framed requests from a host program. Every
  * well-formed request gets exactly one reply, and the device speaks only in
