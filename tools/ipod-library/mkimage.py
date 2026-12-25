@@ -57,7 +57,7 @@ def mark_fat_volume(fat):
     MBR (0x08082ce0). Finding no partition entries, it accepts the volume only if
     boot+0x34 or boot+0x2b starts with "FAT"; otherwise the library is never read
     and Music shows "No Music". newfs_msdos leaves both zero, and FAT drivers
-    ignore the reserved field. See wiki/13-classic6g-music.md and
+    ignore the reserved field. See docs/ipod/disks.md and
     tools/ipod_classic/mkdisk6g4k.py.
     """
     with open(fat, 'r+b') as f:

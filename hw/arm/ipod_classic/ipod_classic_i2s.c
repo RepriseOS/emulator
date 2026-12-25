@@ -1,8 +1,7 @@
 /*
  * S5L8702 I2S transmitter, 0x3CA00000.
  *
- * See include/hw/arm/ipod_classic/ipod_classic_i2s.h for the register map and
- * wiki/14-classic6g-audio.md for the whole audio path and how it was measured.
+ * See include/hw/arm/ipod_classic/ipod_classic_i2s.h for the register map.
  *
  * WHAT THIS MODEL DOES
  *
@@ -258,7 +257,7 @@ static void i2s_count_hit(hwaddr off, const char *dir, uint32_t val)
  * which is what makes a progress bar advance with the clock rather than jump to
  * the end. Gated by AUDIOPACE=1 because it changes the timing of the audio DMA
  * and, until a playback path that produces non-silence exists (the retailOS
- * decodes on the unmodelled CalmADM2E DSP, see wiki/14 §4), its only observable
+ * decodes on the unmodelled CalmADM2E DSP), its only observable
  * effect is on the boot silence push -- so it is off by default and the default
  * build is byte-for-byte the old behaviour.
  */
@@ -327,7 +326,7 @@ static struct {
  * samples the ARM has not decoded yet. On a host that cannot decode this MP3 at
  * >=1x real time the cushion drains over a few seconds and underruns resume --
  * that is a host-performance ceiling, not a bug (the same PCM still reaches the
- * backend, byte-identical to the WAV; see wiki/16).
+ * backend, byte-identical to the WAV).
  */
 #define I2S_LIVE_PRIME_MS 300u
 
@@ -625,7 +624,7 @@ static uint64_t ipod_classic_i2s_read(void *opaque, hwaddr offset,
          * we have documents them and Rockbox never reads it. Returning 0 (what
          * the unimplemented window did) never hung the boot, so we keep 0 as
          * the base and let I2STRACE during a real play tell us which bit, if
-         * any, the Now Playing screen waits on. See wiki/14.
+         * any, the Now Playing screen waits on.
          */
         val = 0;
         break;

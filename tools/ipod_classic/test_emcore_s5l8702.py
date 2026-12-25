@@ -2,8 +2,8 @@
 """
 Offline tests for emcore_s5l8702.py -- no device required.
 
-The expected values are the ones actually observed on the user's iPod Classic
-6G (emCORE Debugger v0.2.3 r859) on 2026-08-09; see wiki/10-classic6g-emcore.md.
+The expected values are the ones observed on an iPod Classic 6G
+(emCORE Debugger v0.2.3 r859).
 Keeping them pinned here means a refactor of the response decoders cannot
 silently drift away from the real wire format.
 

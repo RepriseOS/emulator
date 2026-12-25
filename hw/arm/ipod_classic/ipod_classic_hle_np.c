@@ -1,7 +1,7 @@
 /*
  * HLE "Now Playing" bootstrap -- iPod classic 6G (S5L8702) retailOS.
  *
- * GOAL (wiki/19 section 11.20). Break the symmetric MeCCA audio bootstrap
+ * GOAL. Break the symmetric MeCCA audio bootstrap
  * deadlock so the guest's OWN decoder produces PCM and the guest's OWN engine
  * renders it (copy 0x08016eb4 > 0) -- which advances the Now Playing UI. This is
  * NOT the data-path HLE (ipod_classic_hle_audio.c, which feeds host-decoded PCM
@@ -38,7 +38,7 @@
  *   HLE_NP_TRACE      per-kick trace
  *
  * Addresses VERIFIED from a live non-invasive snapshot of a reliably navigated
- * play (wiki/19 11.20; disk Emulti.img): decoder_obj=0x0ba9a8a4 vt=0x088d1948
+ * play: decoder_obj=0x0ba9a8a4 vt=0x088d1948
  * ctx=[obj+0x34] gate[ctx+0x60]=0x4 reader=[ctx+0x48] decode-step=0x081232d8;
  * copy src descr [0x088890cc]=0x08889098; copy gate [0x0bb12eb9].
  */
@@ -63,7 +63,7 @@
 #define NP_DEC_CTX_READER   0x48u   /* [ctx+0x48] = reader                      */
 #define NP_DECODE_STEP      0x081232d8u  /* decode-a-frame case (obj, 0)         */
 
-/* Engine copy binding (measured live at the bring-up render, wiki/19 11.20).
+/* Engine copy binding (measured live at the bring-up render).
  * copy 0x08016e44: src = [r5+12] + (([r4+4]-r6-[r5])<<2); gate [r7+5]==1 (when
  * [r4]==0). Captured: r5=0x088890c0 [r5+12]=0x08889098 [r5]=0; r4=0x0bb12d54
  * [r4]=0; r7=0x0bb12eb4 [r7+5]=0. So the engine reads PCM from a ring based at
@@ -337,7 +337,7 @@ static void np_do_kick(CPUState *cs, run_on_cpu_data data)
  * The idle-gated CPU hijack (np_do_kick) can never land during the deadlock:
  * the guest busy-loops in MeCCA spinlocks and never reaches the RTXC idle loop,
  * so every kick defers forever (measured: deferred climbs into the thousands,
- * kicks=0; wiki/19 §11.22-D). But the copy routine 0x08016e44 only needs three
+ * kicks=0). But the copy routine 0x08016e44 only needs three
  * MEMORY conditions to run its loop on the motor's single natural render:
  * [r4]==0, [r7+5]==1, and the source ring filled. Those are plain stores; they
  * do NOT need the CPU at idle. This callback keeps them primed on every tick so
@@ -352,7 +352,7 @@ static void np_do_prefill(CPUState *cs, run_on_cpu_data data)
     /*
      * 1. Ensure the source descriptor points at a valid staging buffer. In cold
      *    start [descr+12] reads 0 (the buffer is populated only by the render
-     *    that is itself deadlocked, wiki/19 §11.18-C), so the copy would read
+     *    that is itself deadlocked), so the copy would read
      *    from address 0. Force the descriptor to our known staging buffer
      *    (np.src_buf) whenever it is unset, and fill that buffer with the
      *    host-decoded song (or silence until the decode is ready, so the copy

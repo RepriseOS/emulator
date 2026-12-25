@@ -19,7 +19,7 @@ does not work against a stock device out of the box:
 
 This implementation talks the r859 wire protocol directly and has no dependency
 on the emCORE source tree.  Verified against a real device running
-emCORE Debugger v0.2.3 r859 (see wiki/10-classic6g-emcore.md).
+emCORE Debugger v0.2.3 r859.
 
 SAFETY
 ------

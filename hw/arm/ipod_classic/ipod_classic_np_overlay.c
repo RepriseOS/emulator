@@ -1,7 +1,7 @@
 /*
  * HLE "Now Playing" host overlay -- iPod classic 6G (S5L8702) retailOS.
  *
- * WHY. wiki/19 s11.12-11.22 proved the retailOS MeCCA audio pipeline is a
+ * WHY. On firmware 1.1.2 the retailOS MeCCA audio pipeline is a
  * structural bootstrap deadlock: the guest's own Now Playing render never
  * presents (copy32 0x08016eb4 stays 0) and its elapsed-time counter is fed by
  * the dead decode loop. The data-path HLE (ipod_classic_hle_audio.c) still makes

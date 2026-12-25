@@ -16,8 +16,7 @@
  * Readback alone is not cosmetic. Six functions in the osos do
  * read-modify-write on +0x008 and one on +0x200; while this block was
  * create_unimplemented_device() every one of them read zero and dropped every
- * field written before it. That is the same failure mode the DMAC0 note in
- * wiki/11 describes, and it was silently true here too.
+ * field written before it.
  *
  * DISPTRACE=1 prints every access below +0x400 with its value and the guest PC,
  * and names the register when we know its name; the 768 gamma words are counted
@@ -168,15 +167,14 @@ static void ipod_classic_disp_write(void *opaque, hwaddr offset,
      * being told where to read pixels from. A diskless boot writes zero of
      * these and draws nothing; a boot with a disk writes one per layer per
      * frame update, so this cannot be printed every time -- stderr is the
-     * channel the firmware itself talks on (lesson 1 of wiki/09).
+     * channel the firmware itself talks on.
      *
      * So: announce the FIRST one unconditionally, because that is the event the
      * whole display investigation waited for, and after that say nothing unless
      * DISPTRACE=1 is set. The running total is printed at exit and it counts
      * every write, not every change -- an earlier version compared against the
      * last value seen and so counted transitions, which undercounts any layer
-     * that is re-armed with the same address (wiki/11 §8, "a log that only
-     * announces the first occurrence cannot count").
+     * that is re-armed with the same address.
      */
     if (disp_is_source(offset) && value != 0) {
         static bool announced;

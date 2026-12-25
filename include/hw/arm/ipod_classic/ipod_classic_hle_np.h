@@ -1,6 +1,6 @@
 /*
  * HLE "Now Playing" bootstrap for the iPod classic 6G retailOS.
- * See hw/arm/ipod_classic/ipod_classic_hle_np.c and wiki/19 section 11.20.
+ * See hw/arm/ipod_classic/ipod_classic_hle_np.c.
  * Entirely gated by the HLE_NP environment variable; a default build installs
  * nothing.
  */

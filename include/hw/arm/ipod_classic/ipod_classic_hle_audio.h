@@ -1,9 +1,8 @@
 /*
  * HLE audio DATA-PATH shim for the iPod classic 6G (S5L8702) retailOS.
  *
- * See hw/arm/ipod_classic/ipod_classic_hle_audio.c and wiki/19 section 11
- * (11.19) for the full rationale. In one line: twelve investigation sessions
- * proved the retailOS MeCCA audio pipeline is a SYMMETRIC bootstrap deadlock
+ * See hw/arm/ipod_classic/ipod_classic_hle_audio.c for the full rationale.
+ * In one line: on firmware 1.1.2 the retailOS MeCCA audio pipeline is a SYMMETRIC bootstrap deadlock
  * that never self-primes under faithful emulation (the guest AAC decoder and
  * the render engine each gate on the other's in-regime state). This shim is a
  * High-Level Emulation of the DATA PATH, exactly analogous to the 5G VideoCore
@@ -105,7 +104,7 @@ int ipod_classic_hle_audio_frame_pcm(const uint8_t *head, size_t len,
  * retailOS's deadlock-watchdog reboot while the HLE is playing the song --
  * otherwise the guest reboots ~15 s into a stalled play and the audio (and any
  * Now Playing UI) never lasts. A no-op influence unless HLE_AUDIO_DATAPATH is
- * set. See wiki/19 section 11.19.
+ * set.
  */
 bool ipod_classic_hle_audio_active(void);
 

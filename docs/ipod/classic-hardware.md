@@ -1,0 +1,129 @@
+# iPod classic hardware
+
+The `iPod-Classic` machine models the Samsung S5L8702 of the iPod classic: an
+ARM926EJ-S with 64 MB of SDRAM and a 320 × 240 screen. The code is in
+`hw/arm/ipod_classic/` and `include/hw/arm/ipod_classic/`. Register details are
+in the comments of each file.
+
+Most addresses and register names come from Rockbox's
+`firmware/export/s5l87xx.h`. Rockbox does not use the display pipe and the audio
+engine. Their registers come from Apple's firmware.
+
+## Memory
+
+| Address | Size | Contents |
+|---|---|---|
+| `0x00000000` | 128 KB | boot ROM if given, otherwise internal RAM 0 |
+| `0x08000000` | 64 MB | SDRAM; `osos` loads here |
+| `0x22000000` | 128 KB | internal RAM 0 |
+| `0x22020000` | 128 KB | internal RAM 1 |
+| `0x88000000` | 64 MB | SDRAM without caching |
+
+## Modelled blocks
+
+| Address | Block | Interrupt | File |
+|---|---|---|---|
+| `0x38000000` | SHA-1 | | `ipod_classic_sha1.c` |
+| `0x38200000` | DMA controller 0, PL080 | 16 | `hw/dma/pl080.c` |
+| `0x38300000` | LCD controller | 14 | `ipod_classic_lcd.c` |
+| `0x38400000` | USB OTG, Synopsys DesignWare | 19 | `ipod_classic_usb_otg.c` |
+| `0x38500000` | SM1 audio engine | 18 | `ipod_classic_sm1.c` |
+| `0x38700000` | ATA controller | 29 | `ipod_classic_ata.c`, `ipod_classic_disk_timing.c` |
+| `0x38900000` | display pipe: layers, gamma, colour | | `ipod_classic_disp.c` |
+| `0x38E00000`, `0x38E01000` | interrupt controllers, PL192 | | `hw/intc/pl192.c` |
+| `0x39900000` | DMA controller 1, PL080 | 17 | `hw/dma/pl080.c` |
+| `0x39A00000` | external interrupts | 0 to 3, 31 to 33 | `ipod_classic_eic.c` |
+| `0x3C100000` | random numbers | | `ipod_classic.c` |
+| `0x3C200000` | click wheel | 23 | `ipod_classic_wheel.c` |
+| `0x3C400000` | USB PHY | | `ipod_classic_usb_phy.c` |
+| `0x3C500000` | clocks | | `ipod_classic_clk.c` |
+| `0x3C600000` | I2C 0 | 21 | `ipod_classic_i2c.c` |
+| `0x3C700000` | timers | 7, 8 | `ipod_classic_timer.c` |
+| `0x3CA00000` | I2S | | `ipod_classic_i2s.c` |
+| `0x3CC00000` | UART 0, the dock serial line | 24 | `ipod_classic_uart.c` |
+| `0x3CF00000` | GPIO | | `ipod_classic_gpio.c` |
+
+Two chips sit on I2C 0:
+
+| Address | Chip | File |
+|---|---|---|
+| `0x73` | NXP PCF50635: power, battery, clock, Hold switch, accessory detection | `ipod_classic_pmu.c` |
+| `0x4a` | Cirrus Logic CS42L55 audio codec | `ipod_classic_cs42l55.c` |
+
+## Blocks without a model
+
+These addresses read as zero and ignore writes. `-d unimp` reports accesses. The
+names come from Rockbox and the freemyipod wiki.
+
+| Address | Block |
+|---|---|
+| `0x38100000` | memory interface |
+| `0x38A00000`, `0x38A02000` | NAND controller and its error correction |
+| `0x38B00000` | SD and CE-ATA |
+| `0x38C00000` | AES |
+| `0x39000000`, `0x3F000000` | CalmADM2E audio DSP |
+| `0x39200000` | LCD windows |
+| `0x39600000` | JPEG decoder |
+| `0x3C300000`, `0x3CE00000`, `0x3D200000` | SPI 0, 1 and 2 |
+| `0x3C800000` | watchdog |
+| `0x3C900000` | I2C 1 |
+| `0x3CB00000` | S/PDIF |
+| `0x3CD00000`, `0x3D400000` | I2S 1 and 2 |
+| `0x3D100000` | chip ID |
+
+UART ports 1 to 3 and the rest of `0x38000000` to `0x3FFFFFFF` also read as
+zero. The interrupt edge settings at `0x38E02000` are the exception. They keep the
+values written and have no effect.
+
+Some placeholders in `ipod_classic.h` use the names Rockbox has for the older
+S5L8700 and S5L8701: `spi0`, `adc`, `rtc`, `fmc`, `int`, `usb-hc` and `usb-fc`. The
+clock and the battery converter of the iPod classic are in the PCF50635.
+
+## Start-up
+
+The boot ROM is at `0x20000000` and appears at 0 after a reset. The machine maps
+`bootrom=` at 0. It starts the firmware directly. The parameters the boot ROM
+leaves at `0x2203FF00` hold a pointer to a SysInfo block. The machine puts the
+block below that address:
+
+| Offset | Field | Default |
+|---|---|---|
+| `0x38` | FireWire ID | 0 |
+| `0x84` | hardware ID | `0x00130300` |
+| `0x94` | region flags | 0 |
+| `0xe0`, `0xe4` | SDRAM size and address | 64 MB at `0x08000000` |
+| `0xe8` | internal RAM size | `0x40000` |
+| `0x11c` | loader version | `0x01808003` |
+
+Firmware 2.0.x restarts into the updater when the hardware ID is below
+`0x00130300`. `sysinfo=` replaces the whole block.
+
+## Audio
+
+The audio engine takes compressed frames from the firmware and returns samples.
+The model decodes the playing file with `ffmpeg` on the host and returns those
+samples. The firmware then moves them through its own buffers, DMA and I2S to
+the codec.
+
+The model identifies the file from the disk reads of the firmware, in
+`ipod_classic_hle_audio.c`. `ipod_classic_hle_np.c` and
+`ipod_classic_np_overlay.c` are experiments for firmware 1.1.2.
+
+## Timing
+
+- Guest code runs at host speed unless `-icount mips=N` or `ipodvm launch --cpu
+  ipod` paces it.
+- `target/arm/tcg/cache_model.c` models the ARM926 caches and write buffer. It
+  works with `-icount mips=N`.
+- The LCD and audio decoding take no guest CPU time.
+- The disk answers at host speed unless a profile is set. See
+  [Disk](options.md#disk).
+
+## Assumed values
+
+| Value | Basis |
+|---|---|
+| address of the SysInfo block | the firmware follows the pointer; the address the boot ROM uses is unknown |
+| USB `GHWCFG` registers | Rockbox's driver and the S5L8720; not read from an iPod classic |
+| `flash` disk profile | typical adapter figures |
+| battery reading | raw value; Apple's scale is unknown |

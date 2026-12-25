@@ -15,7 +15,7 @@
 
 #define REG32(a) (*(volatile uint32_t *)(a))
 
-/* S5L8702 peripherals, see wiki/02-s5l8702-hardware.md. */
+/* S5L8702 peripherals, see docs/ipod/classic-hardware.md. */
 #define UART0_BASE  0x3CC00000
 #define UART0_ULCON (UART0_BASE + 0x00)
 #define UART0_UCON  (UART0_BASE + 0x04)

@@ -31,7 +31,7 @@
  * next, which is exactly what we want to see when the guest asks for a reboot:
  * 0x0827a8d4 copies one of "--------", "diskmode", "diskscan", "softupdt" or
  * "retailOS" there from the table at 0x0837be25, and 0x08322b10 then writes
- * SWRCON. See wiki/11-classic6g-retailos.md.
+ * SWRCON.
  */
 #define S5L8702_BOOT_TAG_ADDR   0x2203ff00
 
@@ -130,7 +130,7 @@ static void ipod_classic_clk_write_word(IPodClassicClkState *s,
             /*
              * HLE audio: while the shim is actively feeding the guest's own I2S
              * with the decoded song, the retailOS MeCCA pipeline is still in its
-             * symmetric bootstrap deadlock (wiki/19 11.12-11.18), so its play
+             * symmetric bootstrap deadlock, so its play
              * task stalls and its watchdog reboots the device (the blank "----"
              * image tag) ~15 s in -- which would cut the song off and stop the
              * Now Playing screen from ever settling. Suppress ONLY that
@@ -143,8 +143,8 @@ static void ipod_classic_clk_write_word(IPodClassicClkState *s,
             if (ipod_classic_hle_audio_sustain_on() && tag[0] == '-') {
                 /*
                  * Suppress the deadlock-watchdog reboot AND redirect the CPU out
-                 * of the dead reset spin. wiki/19 s11.20 found the old suppress
-                 * (just skip the reset) left the CPU spinning forever at the nop
+                 * of the dead reset spin. Only
+                 * skipping the reset leaves the CPU spinning forever at the nop
                  * loop 0x08322b28, freezing the UI/compositor so the (natively
                  * running) Now Playing controller could never present its frame.
                  * The reset routine 0x08322b10 is a LEAF called via `bl` from the

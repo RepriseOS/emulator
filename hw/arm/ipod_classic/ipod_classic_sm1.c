@@ -1,11 +1,8 @@
 /*
  * S5L8702 "SM1" audio clock/stream engine, 0x38500000.
  *
- * See include/hw/arm/ipod_classic/ipod_classic_sm1.h for what the block is and
- * wiki/19-classic6g-dsp-hle.md section 11 for how the map was found. This is the
- * real, stateful replacement for the two hand-faked reads (identity magic + a
- * hard-coded "clock ready" bit) that the previous session dropped into
- * ipod_classic.c. Nothing here is a constant pulled out of thin air: every read
+ * See include/hw/arm/ipod_classic/ipod_classic_sm1.h for what the block is.
+ * Nothing here is a constant pulled out of thin air: every read
  * that unblocks the guest is derived from a write the guest itself made, so the
  * two bring-up paths in the retailOS -- the codec bring-up 0x0808170c and the
  * start/resume 0x08017378 -- each complete on their own terms instead of racing
@@ -74,7 +71,7 @@
  * (getter 0x08091710, used by 0x08016e44 and 0x080b3104). We advance it from
  * the I2S transmit-sample count -- the real amount of audio clocked out -- as a
  * stereo-frame count, which is the natural "real clock" reading. MEASURED
- * caveat (wiki/19 section 11): on the reachable play path the copy that would
+ * caveat on firmware 1.1.2: on the reachable play path the copy that would
  * consume this position (0x08016eb4) is skipped by an upstream gate, so the
  * value is presently inconsequential to the audio that is produced; the true
  * wall is further upstream, at the decoder that never fills the mixer's source.
@@ -120,8 +117,7 @@ static bool sm1_pos_reg(IPodClassicSM1State *s, hwaddr offset, uint32_t *out)
          * whatever lives there, and sometimes off the end. MEASURED on 2.0.5:
          * a data abort at 0x0802e6b0 (the narrowing store) with DFAR =
          * 0x22041a16, at the first next-track press, caught by RepriseOS's
-         * panic handler. That is the fault IRAMSPILL was mapping RAM under,
-         * and the halfword copy of wiki/19 s11.26.
+         * panic handler. That is the fault IRAMSPILL was mapping RAM under.
          */
         if (sm1_sync_on()) {
             *out = 0;
@@ -145,8 +141,7 @@ static bool sm1_pos_reg(IPodClassicSM1State *s, hwaddr offset, uint32_t *out)
             pos = s->i2s ? s->i2s->tx_samples / 2 : 0;
         }
         /*
-         * WRAP THE POSITION INTO THE RING. This is the fix for the wall that
-         * fourteen assaults called a "structural deadlock"; see wiki/19 §11.26.
+         * WRAP THE POSITION INTO THE RING.
          *
          * MEASURED: the render's output pointer is computed by the firmware as
          *     dest = 0x22020000 + (this position * 4)
@@ -206,9 +201,8 @@ void ipod_classic_sm1_set_i2s(IPodClassicSM1State *s,
  * The engine's "playback advanced" interrupt, VIC0 line 18.
  *
  * On real silicon the audio engine tells the CPU when it has consumed audio;
- * Apple's driver hangs its whole render pump off that report (see the header,
- * and wiki/19 section 11.25). We had no line at all here, so the report could
- * never arrive. Raise it when the stream position has moved since the last
+ * Apple's driver hangs its whole render pump off that report (see the
+ * header). Raise it when the stream position has moved since the last
  * tick -- i.e. when audio really was clocked out -- which is the condition the
  * handler itself checks for (it reads the engine status and tests bit 2, the
  * same bit our `powered` state answers).
@@ -495,7 +489,7 @@ static void sm1_fill_slot(unsigned i)
  * a ring of one cannot be out of step with it.
  *
  * Behind a switch because 1.1.2 was measured handing over a single frame per
- * play (wiki/19 s11.112, "framepull = 1"), where this would deliver a single
+ * play, where this would deliver a single
  * completion and stop.
  */
 static unsigned sm1_sync_owed;              /* handed over, not yet decoded */
@@ -1039,10 +1033,7 @@ static uint64_t ipod_classic_sm1_read(void *opaque, hwaddr offset,
              *    address translation (0x08075d80).
              *
              * Answering a sticky 7 satisfied the power-up poll but made the
-             * render skip its own context build forever -- which is exactly the
-             * "missing render-context construction step" wiki/19 s11.25 was
-             * looking for, and why every gate forced downstream revealed the
-             * layer below it was also unbuilt.
+             * render skip its own context build forever.
              *
              * So: 7 while the last command is up (4) or run (16); 0 once the
              * channel has been stopped (96) or never commanded.
@@ -1189,7 +1180,7 @@ static void ipod_classic_sm1_write(void *opaque, hwaddr offset,
     case S5L8702_SM1_STREAM_CHAIN:
         /*
          * Sub-block 4 +0x00: the firmware hands the engine a descriptor chain
-         * whose buffer carries the compressed stream (wiki/19 s11.112):
+         * whose buffer carries the compressed stream:
          *
          *     value  = chain address | bit 0 (go)
          *     chain  : +0 next, +4 flags/length, +8 buffer (uncached alias)

@@ -4,8 +4,8 @@
  * WHAT THIS IS (and is not)
  * -------------------------
  * A High-Level Emulation of the audio DATA PATH, in the same spirit as the 5G
- * VideoCore HLE (hw/arm/ipod_video/ipod_video_vc.c). Twelve investigation
- * sessions (wiki/19 section 11) proved by measurement that the retailOS MeCCA
+ * VideoCore HLE (hw/arm/ipod_video/ipod_video_vc.c). Measurements
+ * on firmware 1.1.2 show that the retailOS MeCCA
  * audio pipeline is a SYMMETRIC bootstrap deadlock that does not self-prime
  * under a faithful emulation: the guest AAC decoder (task t2a) and the render
  * engine (task t25) each gate on the other half's in-regime state (a production
@@ -25,8 +25,7 @@
  *   1. parses the guest's OWN FAT32 partition and identifies the audio file
  *      (MP3, or AAC/ALAC in MP4) the guest is streaming, from the guest's OWN disk reads (the
  *      ATA DMA read that lands in a file's data), so we decode the SAME song the
- *      guest chose. The guest's play is non-deterministic (wiki/19 11.11 regime
- *      A/B); when it never streams the file for us to key on, a fallback decodes
+ *      guest chose. The guest's play is non-deterministic; when it never streams the file for us to key on, a fallback decodes
  *      the disc's single unambiguous song at the play-start edge;
  *   2. decodes that file host-side with ffmpeg to 16-bit stereo 44100 PCM --
  *      the ONLY host-side step, and it reads the SAME raw disk image the guest
@@ -42,11 +41,11 @@
  * in tune). It does NOT patch firmware. What it replaces is the deadlocked
  * guest-side software decode, decoding host-side instead -- honestly HLE.
  *
- * LIMIT (wiki/19 11.19): the guest's own render engine stays deadlocked
+ * LIMIT: the guest's own render engine stays deadlocked
  * (copy32=0), so the Now Playing screen does not advance and, without
  * HLE_AUDIO_SUSTAIN, the guest's deadlock-watchdog reboots ~15 s in. This shim
  * breaks the SILENCE (the real song plays out the guest's I2S); it does not
- * break the engine deadlock (that is the wall of wiki/19 11.12-11.18).
+ * break the engine deadlock.
  *
  * Gated entirely by HLE_AUDIO_DATAPATH. Unset: this file installs nothing and
  * the machine is byte-for-byte the baseline (Rockbox and navtest untouched).
@@ -515,7 +514,7 @@ static void hle_scan_disk(void)
      * Are all the audio files the same song? (Compare the first 64 KB.) On this
      * iPod image libgpod wrote four byte-identical copies of one track, so the
      * "played song" is unambiguous even when the guest's non-deterministic play
-     * (wiki/19 11.11 regime A/B) never streams the file's data for us to key on.
+     * never streams the file's data for us to key on.
      * Only then does the play-time fallback (below) decode a file we did not see
      * the guest read -- and it is provably the only song present, so it is still
      * the guest's real song.
@@ -852,7 +851,7 @@ void ipod_classic_hle_audio_note_disk_read(uint64_t byte_off, uint32_t len)
     }
 
     /*
-     * Fallback for the guest's non-deterministic play (wiki/19 11.11 regime B),
+     * Fallback for the guest's non-deterministic play,
      * where it never streams the file's data for us to key on: a read of the FAT
      * data area AFTER boot (I2S has clocked > ~34 s, so this is the user opening
      * a file to play, not the early boot filesystem scan) means playback -- so
@@ -921,7 +920,7 @@ void ipod_classic_hle_audio_notify_play_start(void)
  * disables CLKCON, waits for the stop bit, then reprograms and re-enables --
  * boot's silence init never disables it). This is a reliable "the user started
  * playback" edge. If the guest's non-deterministic play never streams the file
- * for us to key on (wiki/19 11.11 regime B), fall back to decoding the disc's
+ * for us to key on, fall back to decoding the disc's
  * single unambiguous song so playback is reliable either way.
  */
 void ipod_classic_hle_audio_notify_clock_reconfig(void)

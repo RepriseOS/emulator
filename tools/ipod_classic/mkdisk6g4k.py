@@ -23,7 +23,7 @@ fatb = bytearray(open(fat, 'rb').read())
 def mark_fat_volume(fatb):
     """Make the retailOS accept the data partition as a FAT volume.
 
-    Measured (wiki/13, 2026-08-12): the firmware's generic volume classifier
+    The firmware's generic volume classifier
     0x0808253c reads block 0 of the partition, sees the 0x55AA at +0x1FE that
     every FAT boot sector carries, and hands it to the "sector with 0xAA55"
     handler 0x0806a128 -- i.e. it treats the FAT boot sector as if it might be
@@ -53,31 +53,19 @@ def mark_fat_volume(fatb):
 
 
 def zero_itunesdb_hash58(fatb):
-    """Blank every iTunesDB hash58 so THIS emulator accepts the music library.
+    """Blank every iTunesDB hash58 for a machine run with SHA1_ZERO=1.
 
     From the 2007 models on (Classic 6G, Nano 3G) the retailOS refuses to load
     an iTunesDB unless its hash58 field (mhbd+0x58, 20 bytes) equals an
     HMAC-SHA1 the firmware recomputes over the whole file, keyed off the
-    device's FireWire GUID. VERIFIED byte for byte (wiki/13 s.8): the validator
+    device's FireWire GUID. VERIFIED byte for byte: the validator
     0x08073cf8 derives the key from the GUID zone, runs the HMAC, and does
     memcmp(computed, mhbd+0x58, 20) at 0x08328598; a miss returns 0xffff5bda
     and the library shows "No Music".
 
-    The catch is not the algorithm or the GUID -- it is that the S5L8702 SHA-1
-    is a hardware accelerator at SHA1_MEM_BASE (0x38000000, driver 0x08068b64)
-    which QEMU does NOT model: it sits in the "peripherals we know the address
-    of but have not modelled" table (hw/arm/ipod_classic/ipod_classic.c), so its
-    reads return 0. With the SHA engine stuck at zero every digest is zero, the
-    HMAC key is zero, and the signature the firmware EXPECTS collapses to 20
-    zero bytes. MEASURED at the memcmp: expected = 00..00. So the one signature
-    this firmware accepts today is 20 zeros -- which is exactly what libgpod does
-    not write (it writes a real HMAC for the SysInfo GUID). Blank it here, in
-    every copy (libgpod keeps the live DB plus a mirror).
-
-    CONVENIENCE STUB, not hardware behaviour. Once 0x38000000 is modelled this
-    must go and the DB be signed (libgpod) for the device's real GUID instead.
-    Proven end to end: a disk built this way lists the track in Music -> Songs
-    (wiki/13 s.8, ~/6g/song_listed/).
+    SHA1_ZERO=1 makes the emulated SHA-1 block read as zero, so the HMAC key and
+    the signature the firmware expects are zero too. Zeros in every copy of the
+    database (libgpod keeps a mirror) pass that check.
     """
     n, off = 0, 0
     while True:

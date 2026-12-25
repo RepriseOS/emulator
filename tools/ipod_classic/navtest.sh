@@ -59,12 +59,11 @@
 #
 # A KNOWN FLAKE, so that nobody spends an afternoon on it: SELECT is sometimes
 # thrown away by the guest. Measured with a dedicated run of five round trips
-# (wiki/11 s.18.8): SELECT from the main menu landed 5 times out of 10, MENU 5
+# SELECT from the main menu landed 5 times out of 10, MENU 5
 # out of 5, with the wheel model reporting every packet queued and none dropped.
-# The cause is NOT found; the suspect and the experiment are in that section.
+# The cause is NOT found.
 #
-# IT IS NOT ONLY 09-into-music, and an earlier version of this header said it
-# was. Measured over four runs (wiki/11 s.19.5): SELECT landed 5 times out of
+# IT IS NOT ONLY 09-into-music. Measured over four runs: SELECT landed 5 times out of
 # 7, and one of the two it lost was 05-select, the FIRST one, on the language
 # screen. Losing that one is the nastiest case because it does not look like
 # itself: every later screenshot lands on the language screen instead of the
@@ -100,7 +99,7 @@ disk=${2:-$HOME/6g/E.img}
 [ -f "$osos" ] || { echo "cannot find $osos" >&2; exit 1; }
 [ -f "$disk" ] || {
     echo "cannot find the disk $disk." >&2
-    echo "Build it like this (wiki/11 sec.15):" >&2
+    echo "Build it like this (docs/ipod/disks.md):" >&2
     echo "  truncate -s 64M \$HOME/6g/fat32.img" >&2
     echo "  mkfs.vfat -F 32 -n IPOD \$HOME/6g/fat32.img" >&2
     echo "  python3 tools/ipod_classic/mkdisk6g4k.py \$HOME/6g/E.img \\" >&2
