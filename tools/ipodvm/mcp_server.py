@@ -47,10 +47,10 @@ TOOLS = [
          {'firmware': {'type': 'string', 'description': 'path to reprise.bin'},
           'disk': {'type': 'string', 'description': 'test disk image (cloned, never modified)'},
           'repo': {'type': 'string', 'description': 'firmware repository (for '
-                   'payload/native/layout.h and the window title); default: server cwd'},
+                   'core/apple/native/layout.h and the window title); default: server cwd'},
           'name': NAME, 'headless': {'type': 'boolean'},
           'title': {'type': 'string', 'description': 'window title override'},
-          'layout': {'type': 'string', 'description': 'payload/native/layout.h override'},
+          'layout': {'type': 'string', 'description': 'core/apple/native/layout.h override'},
           'pause': {'type': 'boolean', 'description': 'pause after boot'},
           'power': {'type': 'string', 'enum': ['adapter', 'usb', 'battery'],
                     'description': 'external power the PMU reports (default adapter: '

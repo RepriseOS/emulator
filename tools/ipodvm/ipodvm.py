@@ -220,7 +220,7 @@ def main():
     p = named('launch', 'boot a RepriseOS CFW image with the complete feature-test configuration')
     p.add_argument('--firmware', required=True, help='reprise.bin under test')
     p.add_argument('--disk', required=True, help='test disk image (cloned, never modified)')
-    p.add_argument('--layout', help='payload/native/layout.h (default: found from cwd)')
+    p.add_argument('--layout', help='core/apple/native/layout.h (default: found from cwd)')
     p.add_argument('--title', help='window title (default: name · repo (branch) · session)')
     p.add_argument('--headless', action='store_true',
                    help='no window (default: SDL window that also accepts keys)')

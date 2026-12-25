@@ -588,7 +588,8 @@ def parse_layout(path):
 
 def find_layout(start):
     for directory in [start, *start.parents]:
-        for relative in ('core/layout.h', 'payload/native/layout.h'):
+        for relative in ('core/apple/native/layout.h', 'core/layout.h',
+                         'payload/native/layout.h'):
             candidate = directory / relative
             if candidate.is_file():
                 return candidate

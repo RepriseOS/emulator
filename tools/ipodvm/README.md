@@ -59,7 +59,7 @@ firmware copies). Blocks an APFS snapshot still references, such as a Time
 Machine local snapshot, count as shared.
 
 Run `launch` from the firmware repository (or pass `--layout`): the payload
-offset and load address come from its `payload/native/layout.h`. `launch`
+offset and load address come from its `core/apple/native/layout.h`. `launch`
 returns once the screen has been non-black and unchanged across two polls
 5 s apart (normally Language or the main menu, 45–75 s after start) and leaves
 the guest running (`--pause` pauses it, `--no-wait` returns immediately).
