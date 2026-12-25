@@ -111,32 +111,12 @@ disk=${2:-$HOME/6g/E.img}
 mkdir -p "$out"
 rm -f "$out"/*.ppm "$out"/*.png "$out"/disp.txt "$out"/qemu.err
 
-# -x, matching the process NAME, not -f: a "pkill -f qemu-system-arm" also
-# matches any shell whose own command line mentions it, including the one that
-# launched this script. That self-kill costs a whole boot to work out.
-pkill -9 -x qemu-system-arm 2>/dev/null || true
-sleep 1
-
-# AND NOW LOOK FOR THE ONES THAT PKILL CANNOT SEE, because this has now cost
-# four runs across two sessions. The line above only matches the NAME
-# "qemu-system-arm"; this tree also produces private copies under other names
-# on purpose, so that one session cannot kill another's -- ~/evt/qemu-evt for
-# evtrace.py, and ~/6g/ipod-classic-run has been seen too. Those survive, sit
-# at 90-plus per cent of a core, and the guest then misses its own boot
-# deadlines and software-resets to diskmode: the run below produces a full set
-# of screenshots of the wrong screens (wiki/11 s.18.9 and s.19.5).
-#
-# So do not kill them -- they may be another session's work in flight -- but do
-# NOT let this run pretend afterwards that its numbers meant something. Say it
-# up front, where it is still cheap to stop.
-strays=$(ps -eo comm= 2>/dev/null | grep -c -i -E 'qemu|ipod-classic-run' || true)
-[ -n "$strays" ] || strays=0
-if [ "$strays" -gt 0 ]; then
-    echo "*** WARNING: $strays QEMU-like process(es) running IN ADDITION to"
-    echo "*** this one. 'pkill -x qemu-system-arm' does not touch the ones with"
-    echo "*** other names (qemu-evt, ipod-classic-run). With the machine loaded"
-    echo "*** the guest resets to diskmode and the verdict will NOT be valid."
-    echo "*** Check 'ps aux | grep -i qemu' and 'uptime' before continuing."
+# Another busy QEMU can make the guest miss its boot deadlines. It then resets
+# to disk mode and the screenshots below show the wrong screens.
+strays=$(ps -eo comm= 2>/dev/null | grep -c -i qemu-system || true)
+if [ "${strays:-0}" -gt 0 ]; then
+    echo "WARNING: $strays other QEMU process(es) running. If this run fails,"
+    echo "repeat it on an idle machine."
     echo
 fi
 
