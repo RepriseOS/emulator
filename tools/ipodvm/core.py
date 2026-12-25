@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""VM lifecycle, input, screenshots and profiling for iPod Classic RepriseOS VMs.
+"""VM lifecycle, input, screenshots and profiling for iPod classic RepriseOS VMs.
 
 Functions return plain data and report progress through `log` (stderr), so
 the CLI and the MCP server can share them. Each VM lives in
@@ -31,8 +31,8 @@ RUNS = Path('/tmp/ipodvm')
 # IMG1 header stripped for QEMU's raw -kernel load at 0x08000000.
 IMG1_HEADER = 0x800
 
-# Complete feature-test configuration for firmware 2.0.5 (AGENTS.md, README
-# "Firmware 2.0.5 and RepriseOS"): the per-frame engine model as in run7g.sh,
+# Complete feature-test configuration for firmware 2.0.5 (see
+# docs/ipod/options.md): the per-frame engine model as in run7g.sh,
 # plus SHA1_ZERO for test disks whose iTunesDB hash is blanked.
 ENVIRONMENT = dict(
     SHA1_ZERO='1', SM1_IRQ='1', SM1_SYNC='1', SM1_DECODE='1',
@@ -80,7 +80,7 @@ DRIVES = {
               'driver=s5l8702.ata,property=disk-profile,value=flash'],
 }
 
-# --cpu ipod: run guest code as fast as an iPod Classic does (QEMU -icount
+# --cpu ipod: run guest code as fast as an iPod classic does (QEMU -icount
 # mips=N,align=on): N million instructions a second at 216 MHz for code that
 # stays in the caches, the machine's "cpu-mips" property while running. The
 # rate follows the clock the firmware sets, and the machine's cache model adds
@@ -567,8 +567,14 @@ def next_shot(run, label):
     return shots / f'{index:03d}-{safe}.png'
 
 
+def clone_file(source, target):
+    """Copy a disk image, sharing its blocks where the file system can."""
+    flag = '-c' if sys.platform == 'darwin' else '--reflink=auto'
+    subprocess.run(['cp', flag, str(source), str(target)], check=True)
+
+
 def parse_layout(path):
-    """Core base address and file offset from revola's core/layout.h or RepriseOS's
+    """Core base address and file offset from a core/layout.h or RepriseOS's
     payload/native/layout.h."""
     text = Path(path).read_text()
     for base_key, offset_key in (('CORE_BASE', 'CORE_FILE_OFFSET'),
@@ -727,7 +733,7 @@ def ensure_plugin():
 def fat_offset(disk):
     """Byte offset of the disk's FAT32 volume.
 
-    iPod Classic disks use 4 KiB sectors, so MBR LBAs are tried as both 512-
+    iPod classic disks use 4 KiB sectors, so MBR LBAs are tried as both 512-
     and 4096-byte units and confirmed by the FAT32 boot-sector signature.
     """
     with open(disk, 'rb') as f:
@@ -760,7 +766,7 @@ def prepare_disk(base, out, themes=None, clean=True, copies=()):
         if not shutil.which(tool):
             raise Failure(f'{tool} not found; install mtools (brew install mtools)')
     out.unlink(missing_ok=True)
-    subprocess.run(['cp', '-c', str(base), str(out)], check=True)
+    clone_file(base, out)
     volume = f'{out}@@{fat_offset(out)}'
     env = dict(os.environ, MTOOLS_SKIP_CHECK='1')   # iPod media byte 0xf2
 
@@ -827,7 +833,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
     if layout is None and elf:
         layout = find_layout(Path(elf).resolve().parent)
     if layout is None:
-        raise Failure('core/layout.h not found; run from the firmware repository '
+        raise Failure('layout.h not found; run from a RepriseOS source tree '
                       'or pass a layout path')
     if profile is not None and not elf:
         raise Failure('profiling payload functions needs the matching payload.elf')
@@ -858,17 +864,17 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
         shutil.rmtree(run)
     run.mkdir(parents=True)
 
-    # The IMG1 header's size field names the resident body; RevolaOS keeps a
-    # core asset trailer after it that the bootloader leaves on disk.
+    # The IMG1 header's size field names the resident body. A core asset
+    # trailer can follow it, which the bootloader leaves on disk.
     image = firmware.read_bytes()
     image = image[:IMG1_HEADER + struct.unpack_from('<I', image, 0xC)[0]]
     (run / 'body.bin').write_bytes(image[IMG1_HEADER:])
     (run / 'payload.bin').write_bytes(image[file_offset:])
     if sysinfo is not None:
         shutil.copyfile(sysinfo, run / 'sysinfo.bin')
-    # APFS clone: instant, and --disk is never written. Without `persist`,
+    # --disk is never written. Without `persist`,
     # -snapshot keeps guest writes off the clone too.
-    subprocess.run(['cp', '-c', str(disk), str(run / 'disk.img')], check=True)
+    clone_file(disk, run / 'disk.img')
 
     environment = dict(ENVIRONMENT, HLE_AUDIO_DISK=str(run / 'disk.img'))
     # The I2S model records every FIFO write while AUDIOWAV is set; the file
