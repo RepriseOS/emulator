@@ -154,6 +154,8 @@
 
 #define HPRT_LINE_J         (1u << 10)    /* D+ high */
 
+#define MICROFRAME_NS 125000
+
 #define LINK_OK     0
 #define LINK_NAK    1
 #define LINK_STALL  2
@@ -263,6 +265,20 @@ static int otg_setup(IPodClassicUSBOTGState *s, const uint8_t *data)
     return LINK_OK;
 }
 
+/*
+ * An isochronous endpoint has one turn per frame: what the firmware arms now
+ * moves in the next microframe at the earliest. A host program that is behind
+ * would otherwise complete a transfer while the interrupt handler that armed it
+ * still runs, which no bus does.
+ */
+static bool otg_iso_waits(uint32_t ctl, int64_t armed_ns)
+{
+    int64_t passed = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - armed_ns;
+
+    /* Negative after a snapshot was loaded. */
+    return ((ctl >> 18) & 3) == 1 && passed >= 0 && passed < MICROFRAME_NS;
+}
+
 static int otg_in(IPodClassicUSBOTGState *s, int ep, uint8_t *buf,
                   unsigned maxlen, unsigned *len)
 {
@@ -280,7 +296,7 @@ static int otg_in(IPodClassicUSBOTGState *s, int ep, uint8_t *buf,
         return LINK_STALL;
     }
     if (!(ctl & DEPCTL_EPENA) || (ctl & DEPCTL_NAKSTS) || !pkts || !mps ||
-        maxlen < mps) {
+        maxlen < mps || otg_iso_waits(ctl, s->armed_ns[0][ep])) {
         return LINK_NAK;
     }
     while (pkts && *len + mps <= maxlen) {
@@ -326,7 +342,8 @@ static int otg_out(IPodClassicUSBOTGState *s, int ep, const uint8_t *data,
         return LINK_STALL;
     }
     if (!(ctl & DEPCTL_EPENA) || (ctl & DEPCTL_NAKSTS) || !pkts || !mps ||
-        (R(s, OTG_DCTL) & DCTL_GOUTNAKSTS)) {
+        (R(s, OTG_DCTL) & DCTL_GOUTNAKSTS) ||
+        otg_iso_waits(ctl, s->armed_ns[1][ep])) {
         return LINK_NAK;
     }
     do {
@@ -584,7 +601,7 @@ static uint64_t ipod_classic_usb_otg_read(void *opaque, hwaddr offset,
     case OTG_DSTS:
         /* SOFFN, bits 21..8: the microframe count at high speed. */
         v = R(s, reg) |
-            (((qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / 125000) & 0x3fff) << 8);
+            (((qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) / MICROFRAME_NS) & 0x3fff) << 8);
         break;
     case OTG_DAINT:
         v = otg_daint(s);
@@ -632,6 +649,9 @@ static void otg_write_depctl(IPodClassicUSBOTGState *s, hwaddr reg,
     }
     if (!ep) {
         v |= DEPCTL_USBACTEP;   /* EP0 is always active */
+    }
+    if (value & DEPCTL_EPENA) {
+        s->armed_ns[!in][ep] = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     }
     R(s, reg) = v;
     if (!in && !ep && (v & DEPCTL_EPENA) && s->setup_pending) {

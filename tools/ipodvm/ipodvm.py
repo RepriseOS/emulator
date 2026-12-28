@@ -169,14 +169,22 @@ def show_dock(data):
         for reply in data['replies']:
             print(f'{reply["lingo"]:02x} {reply["command"]:02x} {reply["data"]}')
     elif not data.get('accessory'):
-        print(f'{data["name"]}: no dock')
+        print(f'{data["name"]}: {"no dock" if "power" not in data else "no car"}')
     else:
         extra = ''
         if 'attached' in data:
             extra = ', attached' if data['attached'] else ', not attached'
         if 'transmitting' in data:
             extra = {True: ', on', False: ', off', None: ', not told yet'}[data['transmitting']]
-        print(f'{data["name"]}: {data["mode"]} dock in, {data["state"]}{extra}')
+        what = 'car' if data['accessory'] == 'car' else f'{data["mode"]} dock'
+        if data.get('protocol'):
+            what += f' ({data["protocol"].replace("iap", "iAP")})'
+        print(f'{data["name"]}: {what} in, {data["state"]}{extra}')
+        audio = data.get('audio')
+        if audio and audio['file']:
+            rate = f'{audio["rate"]} Hz' if audio['rate'] else 'off'
+            print(f'  audio    {rate}, {audio["frames"]} frames in {audio["packets"]} packets\n'
+                  f'           {audio["file"]}')
         if data.get('error'):
             print(f'  error    {data["error"]}')
 
@@ -269,7 +277,7 @@ def show(command, data, args):
             print(f'  layers   {", ".join(data["layers"]) or "none"}')
     elif command == 'radio':
         show_radio(data)
-    elif command == 'dock':
+    elif command in ('dock', 'car'):
         show_dock(data)
     elif command == 'headphones':
         print(f'{data["name"]}: headphone jack: {data["jack"]}')
@@ -295,21 +303,21 @@ def show(command, data, args):
                 print(f'{key}: {value}')
 
 
-def add_dock_commands(commands):
-    """What a dock asks the iPod."""
+def add_dock_commands(commands, kind):
+    """What a dock and a car ask the iPod."""
     def ask(q, cmd, options=lambda a: {}):
-        q.set_defaults(func=lambda a: core.accessory_request(a.name, 'dock', cmd=cmd,
+        q.set_defaults(func=lambda a: core.accessory_request(a.name, kind, cmd=cmd,
                                                              **options(a)))
 
     def below(q):
         q.add_argument('--in', dest='path', action='append', metavar='CATEGORY:INDEX',
                        help='below this entry; repeat it to go deeper')
-    ask(commands.add_parser('status', help='state of the dock'), 'status')
+    ask(commands.add_parser('status', help=f'state of the {kind}'), 'status')
     ask(commands.add_parser('attach', help='show the attached screen again'), 'attach')
     ask(commands.add_parser('detach', help='give the menus back'), 'detach')
     q = commands.add_parser('press', help='press a button on the remote')
-    q.add_argument('button', help='play-pause, next, volume-up, menu, select, ...')
-    q.add_argument('--hold', type=float, metavar='S', help='seconds (default 0.15)')
+    q.add_argument('button', help='play-pause, next, volume-up, ...')
+    q.add_argument('--hold', type=float, metavar='S', help='seconds (default: a short press)')
     ask(q, 'press', lambda a: {'button': a.button, 'hold': a.hold})
     ask(commands.add_parser('now-playing', help='what the iPod says it plays'), 'now-playing')
     q = commands.add_parser('browse', help='list a category of the library')
@@ -326,14 +334,14 @@ def add_dock_commands(commands):
     ask(q, 'browse', lambda a: {'play': a.index, 'path': core.dock_path(a.path)})
     q = commands.add_parser('cover', help='save the cover of the playing track as a PNG')
     q.add_argument('--out', metavar='FILE')
-    q.set_defaults(func=lambda a: core.dock_cover(a.name, a.out))
+    q.set_defaults(func=lambda a: core.dock_cover(a.name, a.out, kind))
     q = commands.add_parser('send', help='send any packet and print what comes back')
     q.add_argument('lingo', type=lambda v: int(v, 16), help='hex')
     q.add_argument('packet_command', metavar='command', type=lambda v: int(v, 16), help='hex')
     q.add_argument('data', nargs='?', default='', help='hex')
     q.add_argument('--wait', type=float, default=1.0, metavar='S')
     q.set_defaults(func=lambda a: core.accessory_request(
-        a.name, 'dock', cmd='send', lingo=a.lingo, command=a.packet_command,
+        a.name, kind, cmd='send', lingo=a.lingo, command=a.packet_command,
         data=a.data, wait=a.wait))
     for q in commands.choices.values():
         q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
@@ -503,6 +511,12 @@ def main():
         func=lambda a: core.usb_unplug(a.name))
     usb.add_parser('eject', help='eject as the Finder does').set_defaults(
         func=lambda a: core.usb_eject(a.name))
+    q = usb.add_parser('play', help='send sound to an iPod with USB Audio In (default: 1 kHz)')
+    q.add_argument('--tone', type=int, metavar='HZ')
+    q.add_argument('--wav', metavar='FILE')
+    q.add_argument('--rate', type=int, choices=(44100, 48000), help='of a tone (default 48000)')
+    q.set_defaults(func=lambda a: core.usb_play(a.name, a.tone, a.wav, a.rate))
+    usb.add_parser('silence', help='stop it').set_defaults(func=lambda a: core.usb_silence(a.name))
     usb.add_parser('status', help='cable, bus and mount state').set_defaults(
         func=lambda a: core.usb_status(a.name))
     q = usb.add_parser('read', help='read blocks over USB mass storage')
@@ -636,7 +650,18 @@ def main():
     q.set_defaults(func=lambda a: core.dock_plug(a.name, a.mode or 'display'))
     dock.add_parser('unplug', help='dock out').set_defaults(
         func=lambda a: core.accessory_unplug(a.name, 'dock'))
-    add_dock_commands(dock)
+    add_dock_commands(dock, 'dock')
+    text = "plug the iPod into a car's USB port and let the car control it"
+    p = sub.add_parser('car', help=text, description=text)
+    car = p.add_subparsers(dest='car_command', required=True)
+    q = car.add_parser('plug', help='car in (default: iAP2, and iAP1 if the iPod has no iAP2)')
+    group = q.add_mutually_exclusive_group()
+    group.add_argument('--iap1', dest='protocol', action='store_const', const='iap1')
+    group.add_argument('--iap2', dest='protocol', action='store_const', const='iap2',
+                       help='needs the iAP2 Accessories extension')
+    q.set_defaults(func=lambda a: core.car_plug(a.name, a.protocol))
+    car.add_parser('unplug', help='car out').set_defaults(func=lambda a: core.car_unplug(a.name))
+    add_dock_commands(car, 'car')
     text = 'plug in or pull plain headphones'
     p = sub.add_parser('headphones', help=text, description=text)
     jack = p.add_subparsers(dest='headphones_command', required=True)

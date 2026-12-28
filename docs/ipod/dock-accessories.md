@@ -1,7 +1,8 @@
 # Dock accessories
 
 Remotes, displays, FM transmitters and TV cables speak iAP over the dock's
-serial line. `tools/ipodvm/accessory.py` plays them.
+serial line. `tools/ipodvm/accessory.py` plays them. A car speaks it over USB, played
+by `tools/ipodvm/headunit.py`.
 [ipodvm](../../tools/ipodvm/README.md#docks-and-headphones) has the commands. The
 radio and the microphone are in [FM radio and microphones](radio-and-microphones.md).
 
@@ -20,6 +21,7 @@ length of 0 is followed by a two-byte length. Commands of lingo 4 have two bytes
 | 3 | display: what plays, volume, shuffle | `0x081f3768` |
 | 4 | Extended Interface: browse and play the library | `0x0819ea00` |
 | 5 | FM transmitter | `0x081f6fe0` (events) |
+| 10 | digital audio over USB | `0x081e7aec` |
 
 `0x0815af58` creates the lingoes of a model from the table at `0x083ea5e0`.
 
@@ -62,17 +64,35 @@ The iPod then expects composite video. The cable names another signal with
 
 ## Which IDs may use which lingo
 
-An accessory names a device ID with `00 13`. The iPod refuses lingoes that
+A USB or dock accessory names a device ID with `00 13`. The iPod refuses lingoes that
 its table at `0x089d5290` (in RAM) does not allow for that ID.
 
 | Device ID | Lingoes |
 |---|---|
 | `0100` to `010f` | 0-5, 7, 8 |
+| `0110` and up | 0-5, 10 |
 | `dddd` | 0-5, 7-10, 12 |
+
+## USB
+
+An iPod without disk mode offers a second USB configuration with a HID interface and
+an audio interface. iAP packets travel as HID reports. The iPod leaves out their
+leading `FF`. Reports to the iPod use SET_REPORT, and those from it arrive on endpoint
+`83`. A cover comes in reports longer than one transfer.
+
+Digital audio is lingo 10:
+
+1. The iPod asks for sample rates with `0a 02`.
+2. The car answers `0a 03` with a list of u32 rates. 32000, 44100 and 48000 must be in it.
+3. The iPod names the rate with `0a 04`, and the car answers `0a 00 00 04`.
+4. The car selects the streaming interface and sets the rate of endpoint `81`.
+
+iAP2 starts with `FF 55 02 00 EE 10` on the same reports. The firmware does not know
+it. The iAP2 Accessories extension answers it.
 
 ## Library loading
 
-After a computer lets go of the iPod, it loads its library again. A dock that
+After a computer lets go of the iPod, it loads its library again. A dock or a car that
 enters the Extended Interface or sends `04 16` in that time crashes firmware 2.0.5.
 VMs stopped in `0x081ac798`, which aborts without the cover provider, and in
 `0x0829d030` with a null list.

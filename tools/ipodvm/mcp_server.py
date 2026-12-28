@@ -46,7 +46,7 @@ MIC_SOUND = {'wav': {'type': 'string', 'description': 'WAV file to hear, repeate
              'beat': {'type': 'number', 'description': 'swell the tone N times per second'},
              'noise': {'type': 'number', 'description': 'noise added at this level, dB'}}
 
-# What a dock asks the iPod.
+# What a dock and a car ask the iPod.
 DOCK_ACTIONS = ('attach', 'detach', 'press', 'now-playing', 'browse', 'play', 'cover', 'send')
 DOCK_OPTIONS = {
     'button': {'type': 'string'}, 'hold': {'type': 'number'},
@@ -132,16 +132,22 @@ TOOLS = [
          'charger: VBUS alone. eject sends a Finder eject (OK to Disconnect, then the '
          'library reloads). unplug pulls the cable. read returns blocks of the data '
          'partition (4096-byte blocks, hex of the first 512 bytes unless out is set); '
-         'write puts a file at a block.',
+         'write puts a file at a block. play sends a tone or a WAV to an iPod with the '
+         'USB Audio In extension; plug with mount false first. silence stops it.',
          {'name': NAME,
           'action': {'type': 'string',
-                     'enum': ['plug', 'unplug', 'eject', 'status', 'read', 'write']},
+                     'enum': ['plug', 'unplug', 'eject', 'status', 'read', 'write', 'play',
+                              'silence']},
           'mount': {'type': 'boolean', 'description': 'plug: default true'},
           'charge_only': {'type': 'boolean', 'description': 'plug: VBUS only'},
           'lba': {'type': 'integer', 'minimum': 0},
           'count': {'type': 'integer', 'minimum': 1, 'description': 'read: default 1'},
           'out': {'type': 'string', 'description': 'read: write the blocks to this file'},
-          'file': {'type': 'string', 'description': 'write: file to write at lba'}},
+          'file': {'type': 'string', 'description': 'write: file to write at lba'},
+          'tone': {'type': 'integer', 'description': 'play: Hz, default 1000'},
+          'wav': {'type': 'string', 'description': 'play: 16-bit file'},
+          'rate': {'type': 'integer', 'enum': [44100, 48000],
+                   'description': 'play: of a tone, default 48000'}},
          ['action']),
     tool('vm_serial', 'Serial accessory on the dock connector of a running VM. plug: the '
          'PMU reports an accessory (EXTON3 low, its identify resistor on ADCIN1) '
@@ -196,6 +202,14 @@ TOOLS = [
           'action': {'type': 'string', 'enum': ['plug', 'unplug', 'status', *DOCK_ACTIONS]},
           'mode': {'type': 'string', 'enum': list(core.DOCK_MODES)}, **DOCK_OPTIONS},
          ['action']),
+    tool('vm_car', "The iPod in a car's USB port, on a running VM. plug: the car tries iAP2, "
+         'which needs the iAP2 Accessories extension, and goes on with iAP1; protocol picks '
+         "one. The iPod's digital audio goes to usb-audio.wav; status names the file. The other "
+         'actions are those of vm_dock. With iAP2 only press and now-playing work.',
+         {'name': NAME,
+          'action': {'type': 'string', 'enum': ['plug', 'unplug', 'status', *DOCK_ACTIONS]},
+          'protocol': {'type': 'string', 'enum': list(core.CAR_PROTOCOLS)},
+          **DOCK_OPTIONS}, ['action']),
     tool('vm_headphones', 'Plain headphones on a running VM. VMs start with them in. unplug '
          'leaves the jack empty, plug puts them back. A headset is vm_mic.',
          {'name': NAME,
@@ -368,6 +382,10 @@ def call(name, a):
             return core.usb_status(vm)
         if action == 'read':
             return core.usb_read(vm, a['lba'], a.get('count', 1), a.get('out'))
+        if action == 'play':
+            return core.usb_play(vm, a.get('tone'), a.get('wav'), a.get('rate'))
+        if action == 'silence':
+            return core.usb_silence(vm)
         return core.usb_write(vm, a['lba'], a['file'])
     if name == 'vm_serial':
         action = a['action']
@@ -404,21 +422,22 @@ def call(name, a):
             return core.mic_press(vm, a['button'], a.get('count', 1),
                                   a.get('hold', core.HEADSET_CLICK))
         return core.mic_status(vm)
-    if name == 'vm_dock':
-        action = a['action']
+    if name in ('vm_dock', 'vm_car'):
+        action, kind = a['action'], name[3:]
         if action == 'plug':
-            return core.dock_plug(vm, a.get('mode', 'display'))
+            return (core.dock_plug(vm, a.get('mode', 'display')) if kind == 'dock' else
+                    core.car_plug(vm, a.get('protocol')))
         if action == 'unplug':
-            return core.accessory_unplug(vm, 'dock')
+            return core.accessory_unplug(vm, 'dock') if kind == 'dock' else core.car_unplug(vm)
         if action == 'cover':
-            return core.dock_cover(vm, a.get('out'))
+            return core.dock_cover(vm, a.get('out'), kind)
         request = {key: a[key] for key in ('button', 'hold', 'category', 'start', 'count',
                                            'lingo', 'command', 'data', 'wait') if key in a}
         if action in ('browse', 'play'):
             request['path'] = core.dock_path(a.get('path'))
         if action == 'play':
             action, request['play'] = 'browse', a['index']
-        return core.accessory_request(vm, 'dock', cmd=action, **request)
+        return core.accessory_request(vm, kind, cmd=action, **request)
     if name == 'vm_headphones':
         if a['action'] == 'status':
             return core.headphones_status(vm)
