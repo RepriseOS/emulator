@@ -31,6 +31,16 @@ python3 tools/ipod_classic/mkdisk6g4k.py disk.img Firmware-38.9.0.5 fat32.img
 `ipodvm disk` clones an existing image and adds files to it. See
 [Test disks](../../tools/ipodvm/README.md#test-disks).
 
+### CE-ATA
+
+The thick 2007 iPod classic with 160 GB has a CE-ATA disk. `ipodvm launch
+--drive ce-ata` or `-M iPod-Classic,storage=ce-ata` puts the image on that bus.
+Apple's firmware boots from the same images on both buses.
+
+Rockbox needs a data volume with 4096-byte sectors on CE-ATA. `mkfs.vfat -S 4096`
+and `newfs_msdos -S 4096` create one. With 512-byte sectors Rockbox shows "No
+partition found".
+
 ### FAT32 marker
 
 Firmware 2.0.5 accepts the data volume when the text `FAT` is at offset `0x34`

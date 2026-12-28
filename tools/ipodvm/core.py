@@ -72,13 +72,20 @@ STANDBY_WFI = range(0x22002e6c, 0x22002e78)
 POWER = {'adapter': 'adapter', 'usb': 'usb', 'battery': None}
 
 # --drive: the drive the VM reports in IDENTIFY and how fast it answers (the
-# disk-profile property of s5l8702.ata, see ipod_classic_disk_timing.c). Without
+# disk-profile property of s5l8702.ata, or of s5l8702.sdci for CE-ATA, see
+# ipod_classic_disk_timing.c). Without
 # it the disk reports no rotation rate and completes at host speed.
 DRIVES = {
     'hdd': ['ide-hd.rotation_rate=4200', 'ide-hd.model=TOSHIBA MK1634GAL',
             'driver=s5l8702.ata,property=disk-profile,value=hdd'],
     'flash': ['ide-hd.rotation_rate=1', 'ide-hd.model=iFlash-Platform iPod Adapters',
               'driver=s5l8702.ata,property=disk-profile,value=flash'],
+    # A 160 GB drive of the thick 2007 iPod classic, on the CE-ATA bus. The
+    # name is what an iPod reports (RepriseOS/repriseos#114). 4200 rpm comes
+    # from parts sellers. The mechanical timing is the Toshiba's, assumed to be
+    # close.
+    'ce-ata': ['ide-hd.rotation_rate=4200', 'ide-hd.model=SAMSUNG HS161JQ',
+               'driver=s5l8702.sdci,property=disk-profile,value=hdd'],
 }
 
 # --cpu ipod: run guest code as fast as an iPod classic does (QEMU -icount
@@ -918,6 +925,8 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
     # e.g. one with the EU region flags set. The run's copy keeps the option
     # free of commas.
     machine = 'iPod-Classic' + (f',sysinfo={run / "sysinfo.bin"}' if sysinfo else '')
+    if drive == 'ce-ata':
+        machine += ',storage=ce-ata'
     # The far end of the USB cable: usbhost.py connects here on `usb plug`.
     machine += ',usb-host=usbhost'
     command = [str(QEMU), '-name', title.replace(',', ',,'), '-M', machine,

@@ -155,12 +155,16 @@ size and base at 0xe0 and 0xe4, IRAM size at 0xe8 (0x40000 for hibernation),
 and the loader version at 0x11c (see
 `S5L8702_SYSINFO_*` in `include/hw/arm/ipod_classic/ipod_classic.h`).
 
-`launch --drive hdd|flash` picks the drive the VM reports and how fast it
+`launch --drive hdd|flash|ce-ata` picks the drive the VM reports and how fast it
 answers. `hdd` reports a Toshiba MK1634GAL (4200 rpm) and models its seeks,
 rotation, read-ahead, transfer rate and the spin-up after STANDBY IMMEDIATE;
 `flash` reports an iFlash adapter (rotation rate 1) with a fixed cost per
 command and its transfer rates. Both cap transfers at the ATA mode the
-firmware sets (UDMA 4). Without `--drive` the disk reports no rotation rate and
+firmware sets (UDMA 4). `ce-ata` puts the disk on the CE-ATA bus of the thick
+2007 iPod classic and reports a Samsung HS161JQ. The 4200 rpm come from parts
+sellers. Its seeks, rotation, spin-up and media rate are those of the Toshiba,
+which is an assumption. `SDCITRACE=1` logs its commands to `qemu.log`. Its
+properties belong to `s5l8702.sdci`. Without `--drive` the disk reports no rotation rate and
 answers at host speed. `ATATRACE=1` logs every ATA register access to
 `qemu.log`, with the busy time of each command on `ATA TIME` lines. Each
 number of the model is a property of `s5l8702.ata` (listed in

@@ -51,8 +51,9 @@
  * is occupied at start-up. With no -drive the pin reads 0
  * and the machine behaves exactly as it did before this device existed.
  *
- * Every other pin reads 0, which is also exactly what the unimplemented device
- * did. Two are worth naming because the firmware reads them:
+ * Every pin but 86 and 89 reads 0, which is also exactly what the
+ * unimplemented device did. Two are worth naming because the firmware reads
+ * them:
  *
  *   pins 52,53 -> PDAT(6) bits 4,5, read by 0x0807ff94 (lcd_get_type). Zero
  *                 selects panel type 0, whose driver record is 0x08911fe0 and
@@ -61,8 +62,12 @@
  *   PDAT(11)   -> read 2130 times in 30 s with no disk but only 8 times in 30 s
  *                 with one (measured with GPIOTRACE=1; the diskless figure is
  *                 inflated by the reboot cycle, which repeats the probe on
- *                 every attempt). Leaving it 0 is what the machine has always
- *                 done.
+ *                 every attempt). Bit 1 is pin 89, below.
+ *
+ * Pin 89, PDAT(11) bit 1, is the board strap for the disk: high for a CE-ATA
+ * drive on SDCI, low for one on the ATA bus. Firmware 2.0.5 reads it in
+ * 0x082b2eb0, Rockbox in ata_init() ("ceata = PDAT(11) & BIT(1)",
+ * storage_ata-6g.c). The "ce-ata" property sets it.
  *
  * GPIOCMD, +0x200, configures one pin: (group << 16) | (pin << 8) | function,
  * the function being the same four-bit code PCON holds (0xe/0xf drive the pin
@@ -81,7 +86,9 @@
  * are in function 2; the click wheel model takes no input while it is low.
  *
  * Based on Rockbox's firmware/export/s5l87xx.h by Marcoen Hirschberg and Bart
- * van Adrichem; firmware/target/arm/s5l8702/gpio-s5l8702.c by Cástor Muñoz.
+ * van Adrichem; firmware/target/arm/s5l8702/gpio-s5l8702.c by Cástor Muñoz;
+ * firmware/target/arm/s5l8702/ipod6g/storage_ata-6g.c by Dave Chapman and
+ * Michael Sparmann.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -111,8 +118,9 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicGPIOState, IPOD_CLASSIC_GPIO)
 #define S5L8702_GPIO_WHEEL_A    (14 * 8 + 2)    /* E2 */
 #define S5L8702_GPIO_WHEEL_B    (14 * 8 + 4)    /* E4 */
 
-/* The one pin this device exists for. See the note above. */
+/* Headphone detect and the disk's bus. See the notes above. */
 #define S5L8702_GPIO_PIN_MEDIA  86
+#define S5L8702_GPIO_PIN_CE_ATA 89
 
 struct IPodClassicGPIOState {
     SysBusDevice parent_obj;
@@ -128,6 +136,8 @@ struct IPodClassicGPIOState {
 
     /* Property: drives pin 86. Set by the machine from drive_get(IF_IDE). */
     bool media_present;
+    /* Property: drives pin 89. */
+    bool ce_ata;
 
     /* High while E2 and E4 are click wheel lines; see the note above. */
     qemu_irq wheel_lines;

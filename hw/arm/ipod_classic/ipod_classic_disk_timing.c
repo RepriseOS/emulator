@@ -3,14 +3,16 @@
  *
  * The IDE core finishes every command as fast as the host disk allows. This
  * works out how long the iPod's own drive would take, and the controller
- * (ipod_classic_ata.c) holds BSY and the interrupt for that long. The guest
- * sees the delay on its own clock; the data moves at host speed underneath.
+ * (ipod_classic_ata.c or, for CE-ATA, ipod_classic_sdci.c) holds BSY and the
+ * interrupt for that long. The guest sees the delay on its own clock; the data
+ * moves at host speed underneath.
  *
  * Select a profile with
  * -global driver=s5l8702.ata,property=disk-profile,value=hdd (or flash) and
  * tune any number with the properties in ipod_classic_ata.c the same way,
  * e.g. property=seek-full-us,value=25000. The short -global form splits the
- * device name at its dot. Without a profile every command completes at once.
+ * device name at its dot. A CE-ATA disk takes the same properties on
+ * s5l8702.sdci. Without a profile every command completes at once.
  *
  * The model, per command:
  *
@@ -30,7 +32,8 @@
  *
  * STANDBY IMMEDIATE and SLEEP spin the drive down, STANDBY and SET IDLE arm
  * the inactivity timer with the ATA count encoding, and CHECK POWER MODE
- * answers standby while spun down. The next media command pays the spin-up.
+ * answers standby while spun down (on the ATA bus; SDCI returns no count). The
+ * next media command pays the spin-up.
  * Apple's driver follows STANDBY IMMEDIATE with a controller reset before it
  * touches the disk again; a reset of a spun-down drive spins it up and keeps
  * BSY until it is ready, so the driver waits on the status there.

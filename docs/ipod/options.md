@@ -11,6 +11,7 @@ Set these at start-up with `-M iPod-Classic,name=value`:
 |---|---|---|
 | `sysinfo` | built-in block | a `0x120`-byte SysInfo block from an iPod |
 | `bootrom` | none | an S5L8702 boot ROM image |
+| `storage` | `ata` | the bus of the disk: `ata`, or `ce-ata` for the drive of the thick 2007 iPod classic |
 | `semihosting` | on | print the firmware's diagnostics on stderr |
 | `usb-host` | none | ID of a chardev for the USB host program |
 | `cache-model` | on | charge cache misses as guest time, with `-icount mips=N` |
@@ -74,6 +75,9 @@ properties need the long form:
 
 The timing properties from `cmd-us` to `readahead-kb` need `disk-profile=hdd` or
 `disk-profile=flash`.
+
+With `storage=ce-ata` the disk is on the device `s5l8702.sdci`. It has the same
+properties except the three `wake-` ones.
 
 ## iPod Video properties
 
@@ -147,7 +151,8 @@ Traces go to stderr, where the firmware's own messages also appear.
 | Variable | Traces |
 |---|---|
 | `ATATRACE=1` | ATA register accesses and the time of each command; `2` adds timestamps |
-| `ATALBA=1` | sectors read; `2` prints every read; `ATALBA_LO` and `ATALBA_HI` give a byte range to watch |
+| `SDCITRACE=1` | MMC commands and ATA commands of a CE-ATA disk |
+| `ATALBA=1` | sectors read from a disk on the ATA bus; `2` prints every read; `ATALBA_LO` and `ATALBA_HI` give a byte range to watch |
 | `CODECTRACE=1` | audio codec registers |
 | `DISPTRACE=1` | display pipe |
 | `LCDTRACE=1` | LCD controller |

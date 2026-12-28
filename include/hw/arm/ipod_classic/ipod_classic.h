@@ -25,6 +25,7 @@
 #include "hw/arm/ipod_classic/ipod_classic_i2c.h"
 #include "hw/arm/ipod_classic/ipod_classic_pmu.h"
 #include "hw/arm/ipod_classic/ipod_classic_ata.h"
+#include "hw/arm/ipod_classic/ipod_classic_sdci.h"
 #include "hw/arm/ipod_classic/ipod_classic_lcd.h"
 #include "hw/arm/ipod_classic/ipod_classic_gpio.h"
 #include "hw/arm/ipod_classic/ipod_classic_eic.h"
@@ -252,6 +253,7 @@ typedef struct {
     IPodClassicI2CState *i2c0;
     IPodClassicPMUState *pmu;
     IPodClassicATAState *ata;
+    IPodClassicSDCIState *sdci;
     IPodClassicLCDState *lcd;
     IPodClassicDispState *disp;
     IPodClassicWheelState *wheel;
@@ -287,6 +289,8 @@ typedef struct {
      * 0x00130000 reboots it into "softupdt".
      */
     char sysinfo_path[1024];
+    /* The disk is a CE-ATA drive on SDCI; otherwise it is on the ATA bus. */
+    bool ce_ata;
     /* Chardev id of the USB host link, empty for none. */
     char usb_host[64];
 } IPodClassicMachineState;
