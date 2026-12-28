@@ -621,9 +621,21 @@ static const GraphicHwOps ipod_classic_lcd_gfx_ops = {
     .gfx_update = ipod_classic_lcd_gfx_update,
 };
 
+static void lcd_sync(void *opaque)
+{
+    IPodClassicLCDState *s = opaque;
+
+    qemu_irq_pulse(s->sync);
+    timer_mod(s->sync_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                             S5L8702_PANEL_REFRESH_NS);
+}
+
 static void ipod_classic_lcd_reset(DeviceState *dev)
 {
     IPodClassicLCDState *s = IPOD_CLASSIC_LCD(dev);
+
+    timer_mod(s->sync_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                             S5L8702_PANEL_REFRESH_NS);
 
     s->con_reg = 0;
     s->intcon = 0;
@@ -675,6 +687,8 @@ static void ipod_classic_lcd_realize(DeviceState *dev, Error **errp)
     sysbus_init_irq(SYS_BUS_DEVICE(dev), &s->irq);
     /* Only armed when LCD_FRAME_IRQ is set; see lcd_frame_irq(). */
     s->irq_off = timer_new_ns(QEMU_CLOCK_VIRTUAL, lcd_irq_off, s);
+    s->sync_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, lcd_sync, s);
+    qdev_init_gpio_out_named(dev, &s->sync, "sync", 1);
 
     s->con = graphic_console_init(dev, 0, &ipod_classic_lcd_gfx_ops, s);
     qemu_console_resize(s->con, S5L8702_PANEL_WIDTH, S5L8702_PANEL_HEIGHT);
@@ -688,8 +702,8 @@ static void ipod_classic_lcd_realize(DeviceState *dev, Error **errp)
 
 static const VMStateDescription vmstate_ipod_classic_lcd = {
     .name = TYPE_IPOD_CLASSIC_LCD,
-    .version_id = 2,
-    .minimum_version_id = 2,
+    .version_id = 3,
+    .minimum_version_id = 3,
     .fields = (VMStateField[]) {
         VMSTATE_UINT32(con_reg, IPodClassicLCDState),
         VMSTATE_UINT32(intcon, IPodClassicLCDState),
@@ -718,6 +732,7 @@ static const VMStateDescription vmstate_ipod_classic_lcd = {
         VMSTATE_UINT8(param_n, IPodClassicLCDState),
         VMSTATE_UINT8(param_want, IPodClassicLCDState),
         VMSTATE_BOOL(display_on, IPodClassicLCDState),
+        VMSTATE_TIMER_PTR(sync_timer, IPodClassicLCDState),
         VMSTATE_END_OF_LIST()
     },
 };

@@ -150,6 +150,7 @@ TODO: interlacing, the fifth mixer window, and the encoder's filters.
 | address of the SysInfo block | the firmware follows the pointer; the address the boot ROM uses is unknown |
 | USB `GHWCFG` registers | Rockbox's driver and the S5L8720; not read from an iPod classic |
 | `flash` disk profile | typical adapter figures |
+| screen refresh | 60 Hz; not measured |
 | TV picture | no filter in the scaler, windows always above the video; not compared with a TV |
 | hidden TV window | priority 0 hides a window, as in Samsung's later chips |
 | battery reading | raw value; Apple's scale is unknown |
