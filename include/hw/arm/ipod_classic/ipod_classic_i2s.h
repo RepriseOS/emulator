@@ -14,8 +14,8 @@
  *   +0x08 I2STXCOM   TX command            start=0x6 (retailOS), 0xe/0xa (Rockbox)
  *   +0x10 I2STXDB0   TX data FIFO          <- DMAC0 writes PCM samples here
  *   +0x30 I2SRXCON   RX configuration      retailOS writes 0x1000
- *   +0x34 I2SRXCOM   RX command
- *   +0x38 I2SRXDB    RX data FIFO
+ *   +0x34 I2SRXCOM   RX command            start=0x6, stop=0x2 (Rockbox)
+ *   +0x38 I2SRXDB    RX data FIFO          -> DMAC0 reads PCM samples here
  *   +0x3C I2SSTATUS  status
  *   +0x40 I2SCLKDIV  MCLK/samplerate       retailOS writes 0x110=272 (44100 Hz)
  *
@@ -76,6 +76,13 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicI2SState, IPOD_CLASSIC_I2S)
  */
 #define S5L8702_I2S_DMA_IIS0_TX  0xA
 
+/*
+ * The receiver's side: the same run bit in I2SRXCOM (Rockbox
+ * pcm-s5l8702.c:412,430) and the next request line.
+ */
+#define S5L8702_I2S_RXCOM_RUN    0x4
+#define S5L8702_I2S_DMA_IIS0_RX  0xB
+
 struct IPodClassicI2SState {
     SysBusDevice parent_obj;
 
@@ -88,7 +95,6 @@ struct IPodClassicI2SState {
     uint32_t txcom;
     uint32_t rxcon;
     uint32_t rxcom;
-    uint32_t rxdb;
     uint32_t clkdiv;
 
     /*
@@ -104,6 +110,25 @@ struct IPodClassicI2SState {
 
     /* Running count of 16-bit samples clocked out, for diagnostics. */
     uint64_t tx_samples;
+
+    /*
+     * The receiver. Its timer asserts IIS0_RX once per chunk, at the rate the
+     * samples would come in. rx_frame is the frame being read, left first.
+     */
+    QEMUTimer *rx_timer;
+    bool rx_running;
+    bool rx_right;          /* the next 16-bit read takes the right sample */
+    int16_t rx_frame[2];
+    int64_t rx_next_ns;
+    uint64_t rx_samples;
+
+    /*
+     * The codec's ADC mixer with nothing playing: this timer makes the
+     * headphone frames that the transmitter would otherwise clock out.
+     */
+    QEMUTimer *monitor_timer;
+    int64_t monitor_ns;     /* frames are made up to here */
+    int32_t monitor_mix[2]; /* what the current TX frame gets added */
 };
 
 /* Give the I2S the DMAC0 it paces. Called from the machine after both exist. */

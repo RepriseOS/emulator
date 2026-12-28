@@ -268,10 +268,10 @@ again:
                 /* Transfer complete.  */
                 if (ch->lli) {
                     pl080_ch_load_lli(s, ch, ch->lli);
-                } else if (s->paced_lines & ((1u << dest_id) | (1u << src_id))) {
+                } else if (flow == 1 && (s->paced_lines & (1u << dest_id))) {
                     /*
-                     * Terminal LLI (no link) on a PACED channel. Do NOT clear
-                     * the enable bit here. Rockbox's audio driver keeps a single
+                     * Terminal LLI (no link) on a PACED channel to a
+                     * peripheral. Do NOT clear the enable bit here. Rockbox's audio driver keeps a single
                      * continuous DMA alive by extending the LLI chain from its
                      * terminal-count IRQ handler (dmac_ch_queue_2d, QUEUE_LINK):
                      * when it sees DMACCxLINK==0 it writes the next task's link
@@ -286,9 +286,11 @@ again:
                      * writes a new LINK (pl080_write case 2) and is disabled only
                      * when the guest explicitly aborts (writes CONFIG.E=0). This
                      * removes the race for ANY relative timing: a late relink now
-                     * costs at most a brief underrun, never a panic. Non-paced
-                     * channels (all retailOS/5G DMA, and everything when AUDIOPACE
-                     * is off) keep the exact stock auto-disable below.
+                     * costs at most a brief underrun, never a panic. A channel
+                     * from a peripheral (recording) switches off here, as on
+                     * the hardware. Non-paced channels (all retailOS/5G DMA,
+                     * and everything when AUDIOPACE is off) keep the exact
+                     * stock auto-disable below.
                      */
                     s->paced_pending |= (1u << c);
                 } else {
