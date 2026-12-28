@@ -32,6 +32,7 @@ to choose the value at start-up.
 | `hold` | off | Hold switch | |
 | `line-in` | `silence` | what plays into the dock's line-in, see [Audio inputs](#audio-inputs) | |
 | `headset-mic` | `silence` | what the microphone in the headphone jack hears | |
+| `headphones` | on | plain headphones are in the headphone jack | |
 | `headset` | off | a headset with a microphone and a remote is in the headphone jack | |
 | `headset-button` | `none` | the headset button held down: `none`, `center`, `up` or `down` | |
 | `serial-rate` | 57600 | bit rate of the far end of the dock serial line | |

@@ -848,6 +848,8 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
             raise Failure(f'unknown accessory {item!r}; use {list(ACCESSORIES)}')
     if 'radio' in (accessory or ()) and 'dock-mic' in accessory:
         raise Failure('the dock connector takes the radio or the microphone, not both')
+    if 'headset' in (accessory or ()) and 'no-headphones' in accessory:
+        raise Failure('headset and no-headphones do not fit the headphone jack together')
     if cpu is not None and cpu not in CPU:
         raise Failure(f'unknown cpu {cpu!r}; use {list(CPU)}')
     if cpu_mips is not None and not 1 <= cpu_mips <= 1000000:
@@ -1641,10 +1643,30 @@ def mic_status(name):
             if machine['headset'] else None}
 
 
+def set_headphones(name, plugged):
+    """Plug plain headphones into the jack, or leave it empty."""
+    run = run_dir(name)
+    if _machine(run)['headset']:
+        raise Failure(f'{name}: a headset is in the jack; use `mic unplug --headset` first')
+    with QMP(run) as qmp:
+        qmp.execute('qom-set', {'path': '/machine', 'property': 'headphones', 'value': plugged})
+    return headphones_status(name)
+
+
+def headphones_status(name):
+    run = run_dir(name)
+    with QMP(run) as qmp:
+        plain, headset = (qmp.execute('qom-get', {'path': '/machine', 'property': key})
+                          for key in ('headphones', 'headset'))
+    return {'name': name,
+            'jack': 'headset' if headset else 'headphones' if plain else 'empty'}
+
+
 # What `launch` can plug in before the iPod starts.
 ACCESSORIES = {'radio': lambda name: accessory_plug(name, 'radio', wait=0),
                'dock-mic': lambda name: mic_plug(name, 'dock', wait=0),
-               'headset': lambda name: mic_plug(name, 'headset')}
+               'headset': lambda name: mic_plug(name, 'headset'),
+               'no-headphones': lambda name: set_headphones(name, False)}
 
 
 def set_battery(name, raw):

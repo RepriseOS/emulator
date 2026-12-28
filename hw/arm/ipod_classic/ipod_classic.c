@@ -643,6 +643,33 @@ static void ipod_classic_set_headset(Object *obj, bool value, Error **errp)
     }
 }
 
+static bool ipod_classic_get_headphones(Object *obj, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    return nms->gpio && !nms->gpio->jack_empty &&
+           !(nms->mikey && nms->mikey->present);
+}
+
+static void ipod_classic_set_headphones(Object *obj, bool value, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    if (!nms->mikey || !nms->gpio) {
+        error_setg(errp, "headphones: the machine does not exist yet");
+        return;
+    }
+    if (nms->mikey->present) {
+        error_setg(errp, "headphones: a headset is in the jack");
+        return;
+    }
+    if (value && nms->gpio->jack_empty) {
+        ipod_classic_gpio_replug_jack(nms->gpio);
+    } else if (!value) {
+        ipod_classic_gpio_empty_jack(nms->gpio);
+    }
+}
+
 static const char *const headset_buttons[] = {
     [MIKEY_BUTTON_NONE] = "none",
     [MIKEY_BUTTON_CENTER] = "center",
@@ -1004,6 +1031,11 @@ static void ipod_classic_instance_init(Object *obj)
     object_property_set_description(obj, "headset",
         "A headset with a microphone and a remote is in the headphone jack "
         "in place of plain headphones. Settable while running.");
+    object_property_add_bool(obj, "headphones", ipod_classic_get_headphones,
+                             ipod_classic_set_headphones);
+    object_property_set_description(obj, "headphones",
+        "Plain headphones are in the headphone jack. Without them and "
+        "without a headset the jack is empty. Settable while running.");
     object_property_add_str(obj, "headset-button",
                             ipod_classic_get_headset_button,
                             ipod_classic_set_headset_button);

@@ -86,8 +86,9 @@ buttons. Its registers are in `ipod_classic_mikey.h`.
 - The centre button plays and pauses. Two clicks act as Next and three as
   Previous.
 
-The emulated iPod always has something in its jack. Plugging a headset in or out
-pulls the detect line low for 2.5 s.
+Plain headphones are in the emulated jack unless `headphones` is off. Plugging a
+headset in or out pulls the detect line low for 2.5 s. Playback pauses when the jack
+empties.
 
 ## Voice Memos
 

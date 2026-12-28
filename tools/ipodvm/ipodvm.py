@@ -232,6 +232,8 @@ def show(command, data, args):
             print(f'  layers   {", ".join(data["layers"]) or "none"}')
     elif command == 'radio':
         show_radio(data)
+    elif command == 'headphones':
+        print(f'{data["name"]}: headphone jack: {data["jack"]}')
     elif command == 'mic':
         show_mic(data)
     elif command == 'serial':
@@ -534,6 +536,19 @@ def main():
     mic.add_parser('status', help='what is in and what it hears').set_defaults(
         func=lambda a: core.mic_status(a.name))
     for q in (*radio.choices.values(), *mic.choices.values()):
+        q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
+        q.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
+                       help='print results as JSON')
+    text = 'plug in or pull plain headphones'
+    p = sub.add_parser('headphones', help=text, description=text)
+    jack = p.add_subparsers(dest='headphones_command', required=True)
+    jack.add_parser('plug', help='headphones in').set_defaults(
+        func=lambda a: core.set_headphones(a.name, True))
+    jack.add_parser('unplug', help='headphones out; the jack stays empty').set_defaults(
+        func=lambda a: core.set_headphones(a.name, False))
+    jack.add_parser('status', help='what is in the jack').set_defaults(
+        func=lambda a: core.headphones_status(a.name))
+    for q in jack.choices.values():
         q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
         q.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
                        help='print results as JSON')
