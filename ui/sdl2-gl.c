@@ -93,6 +93,8 @@ void sdl2_gl_switch(DisplayChangeListener *dcl,
         qemu_gl_fini_shader(scon->gls);
         scon->gls = NULL;
         sdl2_window_destroy(scon);
+        /* Closed by the user or not, the next surface gets a window. */
+        scon->hidden = false;
         return;
     }
 

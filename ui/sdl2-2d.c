@@ -74,6 +74,8 @@ void sdl2_2d_switch(DisplayChangeListener *dcl,
 
     if (is_placeholder(new_surface) && qemu_console_get_index(dcl->con)) {
         sdl2_window_destroy(scon);
+        /* Closed by the user or not, the next surface gets a window. */
+        scon->hidden = false;
         return;
     }
 

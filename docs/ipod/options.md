@@ -28,6 +28,7 @@ to choose the value at start-up.
 | `battery` | 844 | raw battery reading, 0 to 1023 | `PMUBATT` |
 | `accessory` | off | a dock accessory is plugged in | `PMUACCESSORY` |
 | `accessory-id` | 500000 | the accessory's identify resistor in ohms | `PMUACCESSORY` |
+| `tv-cable` | off | a TV is connected; the firmware does not learn of it, see [TV out](classic-hardware.md#tv-out) | |
 | `hold` | off | Hold switch | |
 | `serial-rate` | 57600 | bit rate of the far end of the dock serial line | |
 | `serial-format` | `8N1` | frame format of the far end | |
@@ -42,6 +43,7 @@ These are for reading:
 |---|---|
 | `accessory-power` | the accessory supply and its voltage |
 | `serial-line` | the UART settings of the firmware and byte counters |
+| `tv-status` | the TV cable, signal and visible layers |
 | `cpu-hz` | the CPU clock the firmware has set |
 | `insns` | instructions executed, with `-icount` |
 | `cpu-late-ms` | time lost because the host was too slow, with `-icount align=on` |
@@ -138,6 +140,7 @@ Traces go to stderr, where the firmware's own messages also appear.
 | `SHA1TRACE=1` | the first 24 SHA-1 operations |
 | `SM1TRACE=1`, `SM1HI=1` | audio engine registers, or writes above its first 4 KB |
 | `TIMERTRACE=1` | timer rates |
+| `TVTRACE=1` | TV out registers |
 | `WHEELTRACE=1`, `WHEELTRACE=2` | click wheel totals, or every event |
 | `HLE_AUDIO_TRACE=1`, `HLE_AUDIO_TRACE=2` | host decoding, with disk reads at 2 |
 

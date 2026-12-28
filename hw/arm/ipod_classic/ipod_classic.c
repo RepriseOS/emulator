@@ -560,6 +560,35 @@ static void ipod_classic_set_accessory_id(Object *obj, Visitor *v,
     ipod_classic_pmu_set_accessory(nms->pmu, nms->pmu->accessory, value);
 }
 
+static char *ipod_classic_get_tv_status(Object *obj, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    if (!nms->tvout) {
+        error_setg(errp, "tv-status: the TV encoder does not exist yet");
+        return NULL;
+    }
+    return ipod_classic_tvout_status(nms->tvout);
+}
+
+static bool ipod_classic_get_tv_cable(Object *obj, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    return nms->tvout && nms->tvout->cable;
+}
+
+static void ipod_classic_set_tv_cable(Object *obj, bool value, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    if (!nms->tvout) {
+        error_setg(errp, "tv-cable: the TV encoder does not exist yet");
+        return;
+    }
+    nms->tvout->cable = value;
+}
+
 static char *ipod_classic_get_accessory_power(Object *obj, Error **errp)
 {
     IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
@@ -873,6 +902,17 @@ static void ipod_classic_instance_init(Object *obj)
         "The accessory supply (PMU HCLDO): \"on\" or \"off\" and its "
         "voltage in mV.");
 
+    object_property_add_bool(obj, "tv-cable", ipod_classic_get_tv_cable,
+                             ipod_classic_set_tv_cable);
+    object_property_set_description(obj, "tv-cable",
+        "Whether a TV cable is in the dock connector. The TV picture exists "
+        "only with one. The firmware is not told.");
+    object_property_add_str(obj, "tv-status", ipod_classic_get_tv_status,
+                            NULL);
+    object_property_set_description(obj, "tv-status",
+        "The cable, and TV out as the guest programmed it: running, standard, output, scan, "
+        "fields sent and the layers shown. Read-only.");
+
     object_property_add(obj, "serial-rate", "uint32",
                         ipod_classic_get_serial_rate,
                         ipod_classic_set_serial_rate, NULL, NULL);
@@ -1036,7 +1076,6 @@ ipod_classic_unimplemented[] = {
     { "s5l8702.sdci",     SDCI_MEM_BASE,     0x100000 },
     { "s5l8702.aes",      AES_MEM_BASE,      0x100000 },
     { "s5l8702.adm-sfr",  ADM_SFR_MEM_BASE,  0x100000 },
-    { "s5l8702.lcd-win",  LCD_WIN_MEM_BASE,  0x100000 },
     { "s5l8702.fmc",      FMC_MEM_BASE,      0x100000 },
     /* s5l8702.eic (0x39A00000) is a real device now; see the machine init. */
     { "s5l8702.int",      INT_MEM_BASE,      0x100000 },
@@ -1406,6 +1445,17 @@ static void ipod_classic_machine_init(MachineState *machine)
      * the note in ipod_classic_lcd_gfx_update().
      */
     nms->lcd->disp = nms->disp;
+
+    /* TV out, a second screen. It must come after the LCD, the first one. */
+    dev = qdev_new(TYPE_IPOD_CLASSIC_TVOUT);
+    dev->id = g_strdup(S5L8702_TV_ID);
+    nms->tvout = IPOD_CLASSIC_TVOUT(dev);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, TV_SCALER_MEM_BASE);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 1, TV_MIXER_MEM_BASE);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 2, TV_ENCODER_MEM_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
+                       s5l8702_get_irq(nms, S5L8702_TVOUT_IRQ));
 
     /*
      * GPIO. Only one pin is modelled and it is the reason this device exists:

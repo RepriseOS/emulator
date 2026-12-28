@@ -33,6 +33,7 @@
 #include "hw/arm/ipod_classic/ipod_classic_i2s.h"
 #include "hw/arm/ipod_classic/ipod_classic_sm1.h"
 #include "hw/arm/ipod_classic/ipod_classic_uart.h"
+#include "hw/arm/ipod_classic/ipod_classic_tvout.h"
 
 #define TYPE_IPOD_CLASSIC "iPod-Classic"
 
@@ -105,7 +106,9 @@
 #define EDGEIC_MEM_BASE   0x38E02000
 #define EDGEIC_MEM_SIZE   0x1000
 #define ADM_SFR_MEM_BASE  0x39000000   /* ADM_SFR_BASE, CalmADM2E audio DSP */
-#define LCD_WIN_MEM_BASE  0x39200000   /* LCDBASE, framebuffer windows */
+#define TV_SCALER_MEM_BASE  0x39100000 /* TV out, see ipod_classic_tvout.h */
+#define TV_MIXER_MEM_BASE   0x39200000 /* LCDBASE in s5l87xx.h */
+#define TV_ENCODER_MEM_BASE 0x39300000
 #define FMC_MEM_BASE      0x39400000   /* FMC_BASE, NAND controller */
 #define DMAC1_MEM_BASE    0x39900000   /* DMA1_BASE, PL080 */
 #define EIC_MEM_BASE      0x39A00000   /* EIC_BASE / SYSALV_BASE */
@@ -156,6 +159,7 @@
 #define S5L8702_UART3_IRQ    27
 #define S5L8702_UART4_IRQ    28
 #define S5L8702_ATA_IRQ      29
+#define S5L8702_TVOUT_IRQ    30   /* 0x0815ffd0 in the 2.0.5 osos */
 #define S5L8702_SECBOOT_IRQ  36
 #define S5L8702_AES_IRQ      39
 #define S5L8702_SHA_IRQ      40
@@ -247,6 +251,7 @@ typedef struct {
     IPodClassicEICState *eic;
     IPodClassicI2SState *i2s;
     IPodClassicUARTState *uart0;
+    IPodClassicTVOutState *tvout;
     DeviceState *usb_otg;
     DeviceState *usb_phy;
     Clock *sysclk;

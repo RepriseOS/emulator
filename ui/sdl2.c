@@ -73,9 +73,15 @@ static void sdl_update_caption(struct sdl2_console *scon);
 
 static struct sdl2_console *get_scon_from_window(uint32_t window_id)
 {
+    SDL_Window *window = SDL_GetWindowFromID(window_id);
     int i;
+
+    /* A closed window has no console; one without a window would match. */
+    if (!window) {
+        return NULL;
+    }
     for (i = 0; i < sdl2_num_outputs; i++) {
-        if (sdl2_console[i].real_window == SDL_GetWindowFromID(window_id)) {
+        if (sdl2_console[i].real_window == window) {
             return &sdl2_console[i];
         }
     }
@@ -194,7 +200,13 @@ static void sdl_update_caption(struct sdl2_console *scon)
         }
     }
 
-    if (qemu_name) {
+    if (qemu_name && scon->idx > 0) {
+        g_autofree char *label = qemu_console_get_label(scon->dcl.con);
+
+        snprintf(win_title, sizeof(win_title), "QEMU (%s) %s%s", qemu_name,
+                 label, status);
+        snprintf(icon_title, sizeof(icon_title), "QEMU (%s)", qemu_name);
+    } else if (qemu_name) {
         snprintf(win_title, sizeof(win_title), "QEMU (%s-%d)%s", qemu_name,
                  scon->idx, status);
         snprintf(icon_title, sizeof(icon_title), "QEMU (%s)", qemu_name);
@@ -742,7 +754,8 @@ static void handle_windowevent(SDL_Event *ev)
         update_displaychangelistener(&scon->dcl, 500);
         break;
     case SDL_WINDOWEVENT_CLOSE:
-        if (qemu_console_is_graphic(scon->dcl.con)) {
+        /* Only the first screen's window quits; the others just hide. */
+        if (qemu_console_is_graphic(scon->dcl.con) && scon->idx == 0) {
             if (scon->opts->has_window_close && !scon->opts->window_close) {
                 allow_close = false;
             }

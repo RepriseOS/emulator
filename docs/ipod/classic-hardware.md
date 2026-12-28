@@ -31,6 +31,7 @@ engine. Their registers come from Apple's firmware.
 | `0x38700000` | ATA controller | 29 | `ipod_classic_ata.c`, `ipod_classic_disk_timing.c` |
 | `0x38900000` | display pipe: layers, gamma, colour | | `ipod_classic_disp.c` |
 | `0x38E00000`, `0x38E01000` | interrupt controllers, PL192 | | `hw/intc/pl192.c` |
+| `0x39100000`, `0x39200000`, `0x39300000` | TV out: scaler, mixer, encoder | 30 | `ipod_classic_tvout.c` |
 | `0x39900000` | DMA controller 1, PL080 | 17 | `hw/dma/pl080.c` |
 | `0x39A00000` | external interrupts | 0 to 3, 31 to 33 | `ipod_classic_eic.c` |
 | `0x3C100000` | random numbers | | `ipod_classic.c` |
@@ -62,7 +63,6 @@ names come from Rockbox and the freemyipod wiki.
 | `0x38B00000` | SD and CE-ATA |
 | `0x38C00000` | AES |
 | `0x39000000`, `0x3F000000` | CalmADM2E audio DSP |
-| `0x39200000` | LCD windows |
 | `0x39600000` | JPEG decoder |
 | `0x3C300000`, `0x3CE00000`, `0x3D200000` | SPI 0, 1 and 2 |
 | `0x3C800000` | watchdog |
@@ -109,6 +109,30 @@ The model identifies the file from the disk reads of the firmware, in
 `ipod_classic_hle_audio.c`. `ipod_classic_hle_np.c` and
 `ipod_classic_np_overlay.c` are experiments for firmware 1.1.2.
 
+## TV out
+
+The scaler reads the picture of a video or a photo and stretches it over the TV.
+The mixer puts windows with text over it. The encoder makes an NTSC or PAL
+signal and interrupts once per field.
+
+The model draws the result on a second screen with the device ID `tv`. The
+screen exists while the encoder runs and `tv-cable` is on. It has 480 or 576
+lines and the shape the signal asks for, 4:3 or 16:9.
+
+Firmware 2.0.5 starts TV out when a video or a slideshow plays, TV Out is On and
+a cable has passed Apple's accessory authentication. The machine cannot answer
+the authentication. `ipodvm tv plug` sets the firmware's flag for a passed cable
+in memory.
+
+The firmware clears the flag when an accessory leaves. A slideshow or video that
+is playing keeps TV out running until it ends.
+
+When Menu interrupts the fade between two photos, the firmware can leave TV out
+running with a black picture. The next slideshow or video ends normally. Whether
+an iPod does this is unknown.
+
+TODO: interlacing, the fifth mixer window, and the encoder's filters.
+
 ## Timing
 
 - Guest code runs at host speed unless `-icount mips=N` or `ipodvm launch --cpu
@@ -126,4 +150,6 @@ The model identifies the file from the disk reads of the firmware, in
 | address of the SysInfo block | the firmware follows the pointer; the address the boot ROM uses is unknown |
 | USB `GHWCFG` registers | Rockbox's driver and the S5L8720; not read from an iPod classic |
 | `flash` disk profile | typical adapter figures |
+| TV picture | no filter in the scaler, windows always above the video; not compared with a TV |
+| hidden TV window | priority 0 hides a window, as in Samsung's later chips |
 | battery reading | raw value; Apple's scale is unknown |
