@@ -20,6 +20,7 @@ import struct
 import subprocess
 import sys
 import time
+import zlib
 
 TOOL = Path(__file__).resolve().parent
 QEMU_ROOT = TOOL.parent.parent
@@ -129,10 +130,21 @@ class QMP:
             pid = stale.stem.removeprefix('.frame-')
             if not (pid.isdigit() and pid_alive(int(pid))):
                 stale.unlink(missing_ok=True)
-        self.socket = socket.socket(socket.AF_UNIX)
-        self.socket.settimeout(30)
+        # QEMU serves one client. A second one waits, and more are refused.
+        deadline = time.monotonic() + 30
+        while True:
+            self.socket = socket.socket(socket.AF_UNIX)
+            self.socket.settimeout(30)
+            try:
+                self.socket.connect(str(run / 'qmp.sock'))
+                break
+            except OSError as error:
+                self.socket.close()
+                if (not isinstance(error, ConnectionRefusedError) or not vm_pid(run) or
+                        time.monotonic() > deadline):
+                    raise Failure(f'{run.name}: cannot reach QMP ({error}); is the VM running?')
+            time.sleep(0.1)
         try:
-            self.socket.connect(str(run / 'qmp.sock'))
             self.stream = self.socket.makefile('rwb', buffering=0)
             if 'QMP' not in json.loads(self.stream.readline()):
                 raise Failure('unexpected QMP greeting')
@@ -846,10 +858,11 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
     for item in accessory or ():
         if item not in ACCESSORIES:
             raise Failure(f'unknown accessory {item!r}; use {list(ACCESSORIES)}')
-    if 'radio' in (accessory or ()) and 'dock-mic' in accessory:
-        raise Failure('the dock connector takes the radio or the microphone, not both')
-    if 'headset' in (accessory or ()) and 'no-headphones' in accessory:
-        raise Failure('headset and no-headphones do not fit the headphone jack together')
+    for place, items in (('dock connector', {'radio', 'dock-mic', 'dock', 'tv-cable'}),
+                         ('headphone jack', {'headset', 'no-headphones'})):
+        chosen = sorted(items & set(accessory or ()))
+        if len(chosen) > 1:
+            raise Failure(f'{" and ".join(chosen)} do not fit the {place} together')
     if cpu is not None and cpu not in CPU:
         raise Failure(f'unknown cpu {cpu!r}; use {list(CPU)}')
     if cpu_mips is not None and not 1 <= cpu_mips <= 1000000:
@@ -1008,18 +1021,19 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
         return result
 
     log(f'{name}: waiting for the first stable screen (boot takes ~45-75 s)...')
-    with QMP(run) as qmp:
-        started, previous = time.time(), None
-        while True:
-            time.sleep(5)
+    started, previous = time.time(), None
+    while True:         # an accessory needs QMP too, so not one client for all
+        time.sleep(5)
+        with QMP(run) as qmp:
             frame = qmp.frame()
-            current = None if is_blank(frame) else digest(frame)
-            if current and current == previous:
-                break
-            previous = current
-            if time.time() - started > boot_timeout:
-                raise Failure(f'no stable screen after {boot_timeout} s; '
-                              f'take a screenshot and check {run / "qemu.log"}')
+        current = None if is_blank(frame) else digest(frame)
+        if current and current == previous:
+            break
+        previous = current
+        if time.time() - started > boot_timeout:
+            raise Failure(f'no stable screen after {boot_timeout} s; '
+                          f'take a screenshot and check {run / "qemu.log"}')
+    with QMP(run) as qmp:
         if pause:
             qmp.stop()
         result.update(state='paused' if pause else 'running',
@@ -1292,79 +1306,45 @@ def serial_status(name, rate=None, fmt=None, ohms=None):
 
 # ---- TV cable -----------------------------------------------------------------
 
-# Firmware 2.0.5 takes a TV cable as connected once the accessory object's byte
-# TV_CABLE is 1. On an iPod Apple's accessory authentication sets it, which
-# needs a key only real cables have, so `tv plug` writes it (README "TV cable").
-TV_ACCESSORY_POINTER, TV_ACCESSORY_VTABLE = 0x089d4fa0, 0x089afa18
-TV_CABLE = 0x66
-# GraniteLayerManager of output 1: the signal the next start asks for.
-TV_SIGNAL = 0x08a23d24 + 0x9b
-TV_SIGNALS = {'composite': 0, 's-video': 1, 'component': 2}
+TV_SIGNALS = ('composite', 's-video', 'component')
 
 
-class NoAccessoryObject(Failure):
-    pass
-
-
-def tv_cable_address(gdb):
-    """Address of the cable byte, after checking that this is firmware 2.0.5."""
-    accessory = struct.unpack('<I', gdb.read(TV_ACCESSORY_POINTER, 4))[0]
-    if 0x08000000 <= accessory < 0x0c000000:
-        if struct.unpack('<I', gdb.read(accessory, 4))[0] == TV_ACCESSORY_VTABLE:
-            return accessory + TV_CABLE
-    raise NoAccessoryObject('no accessory object where firmware 2.0.5 keeps it: the VM '
-                            'has not finished booting or runs another firmware')
-
-
-def tv_state(run, signal=None, plug=None):
-    # Asked first: the accessory needs QMP to answer.
-    holder = dock_accessory(run) if plug else None
+def tv_status(name):
+    """The TV cable and the picture."""
+    run = run_dir(name)
+    cable = None
+    if accessory_pid(run):
+        state = _accessory_call(run, {'cmd': 'status'})
+        cable = state if state['accessory'] == 'tv' else None
     with QMP(run) as qmp:
-        accessory = qmp.execute('qom-get', {'path': '/machine', 'property': 'accessory'})
-        if plug and accessory:
-            raise Failure(f'{holder} is in the dock connector; unplug it first')
-        running = qmp.running()
-        accepted = False
-        try:
-            try:
-                with GDB(run) as gdb:       # pauses the guest
-                    address = tv_cable_address(gdb)
-                    if signal is not None:
-                        gdb.write(TV_SIGNAL, bytes([TV_SIGNALS[signal]]))
-                    if plug is not None:
-                        gdb.write(address, bytes([1 if plug else 0]))
-                    accepted = gdb.read(address, 1) != b'\0'
-            except NoAccessoryObject:       # still booting: nothing to unplug from
-                if plug:
-                    raise
-            if plug is not None:
-                qmp.execute('qom-set', {'path': '/machine', 'property': 'tv-cable',
-                                        'value': plug})
-            text = qmp.execute('qom-get', {'path': '/machine', 'property': 'tv-status'})
-        finally:
-            if running:
-                qmp.cont()
+        text = qmp.execute('qom-get', {'path': '/machine', 'property': 'tv-status'})
     state = dict(item.split('=', 1) for item in text.split())
-    return {'cable': state['cable'] == '1', 'accepted': accepted,
+    return {'name': name, 'cable': state['cable'] == '1',
+            'accepted': bool(cable and cable['authenticated']),
+            'cable_state': cable['state'] if cable else None,
+            'error': cable.get('error') if cable else None,
             'running': state['running'] == '1',
             'standard': state['standard'], 'output': state['output'],
             'scan': state['scan'], 'aspect': state['aspect'], 'fields': int(state['fields']),
             'layers': [] if state['layers'] == 'none' else state['layers'].split(',')}
 
 
-def tv_plug(name, signal='composite'):
+def tv_plug(name, signal='composite', wait=30.0):
     """Connect a TV cable to a running VM."""
     if signal not in TV_SIGNALS:
         raise Failure(f'unknown cable {signal!r}; use {list(TV_SIGNALS)}')
-    return {'name': name, **tv_state(run_dir(name), signal, True)}
+    accessory_plug(name, 'tv', wait, signal=signal)
+    return tv_status(name)
 
 
 def tv_unplug(name):
-    return {'name': name, **tv_state(run_dir(name), plug=False)}
-
-
-def tv_status(name):
-    return {'name': name, **tv_state(run_dir(name))}
+    run = run_dir(name)
+    if accessory_pid(run) and _accessory_call(run, {'cmd': 'status'})['accessory'] == 'tv':
+        accessory_unplug(name, 'tv')
+    else:       # left behind by a cable that ended without cleaning up
+        with QMP(run) as qmp:
+            qmp.execute('qom-set', {'path': '/machine', 'property': 'tv-cable', 'value': False})
+    return tv_status(name)
 
 
 # Firmware 2.0.5: the two calls of the accessory signature check in the handler
@@ -1409,7 +1389,8 @@ def dock_accessory(run):
     if not accessory_pid(run):
         return 'a serial accessory'
     kind = _accessory_call(run, {'cmd': 'status'})['accessory']
-    return 'the radio' if kind == 'radio' else 'a dock microphone'
+    return {'radio': 'the radio', 'microphone': 'a dock microphone',
+            'tv': 'a TV cable'}.get(kind, 'a dock')
 
 
 def stop_accessory(run):
@@ -1437,7 +1418,7 @@ def _accessory_call(run, request):
     except accessory.AccessoryError as error:
         raise Failure(str(error))
     except (FileNotFoundError, ConnectionRefusedError):
-        raise Failure(f'{run.name}: no radio or dock microphone plugged in')
+        raise Failure(f'{run.name}: no such accessory plugged in')
     except TimeoutError:
         raise Failure('no answer from the accessory; see accessory.log')
 
@@ -1478,7 +1459,7 @@ def accessory_unplug(name, kind=None):
     run = run_dir(name)
     state = _accessory_call(run, {'cmd': 'status'})
     if kind and state['accessory'] != kind:
-        raise Failure(f'the dock connector holds a {state["accessory"]}, not a {kind}')
+        raise Failure(f'the dock connector has no {kind} in it but {dock_accessory(run)}')
     _accessory_call(run, {'cmd': 'unplug'})
     for _ in range(300):
         if not accessory_pid(run):
@@ -1488,11 +1469,11 @@ def accessory_unplug(name, kind=None):
 
 
 def accessory_request(name, kind, **request):
-    """Pass one request to the plugged-in radio or dock microphone."""
+    """Pass one request to the plugged-in accessory."""
     run = run_dir(name)
     state = _accessory_call(run, {'cmd': 'status'})
     if state['accessory'] != kind:
-        raise Failure(f'the dock connector holds a {state["accessory"]}, not a {kind}')
+        raise Failure(f'the dock connector has no {kind} in it but {dock_accessory(run)}')
     if request.get('cmd', 'status') != 'status':
         state = _accessory_call(run, request)
     return {'name': name, **state}
@@ -1643,6 +1624,49 @@ def mic_status(name):
             if machine['headset'] else None}
 
 
+DOCK_MODES = ('display', 'remote', 'transmitter')
+
+
+def dock_plug(name, mode='display', wait=30.0):
+    """Plug in a car kit or a dock. A display attaches to the iPod by itself."""
+    return accessory_plug(name, 'dock', wait, mode=mode)
+
+
+def dock_path(entries):
+    """['albums:3', ...] as the picks a browse starts below."""
+    path = []
+    for entry in entries or ():
+        category, _, index = entry.partition(':')
+        if not index.isdigit():
+            raise Failure(f'{entry!r}: write a pick as CATEGORY:INDEX, like albums:3')
+        path.append([category, int(index)])
+    return path
+
+
+def dock_cover(name, out=None):
+    """Save the cover the iPod sends for the playing track as a PNG."""
+    state = accessory_request(name, 'dock', cmd='cover')
+    cover = state.pop('cover')
+    width, height, row = cover['width'], cover['height'], cover['row']
+    data = bytes.fromhex(cover.pop('pixels'))
+    order = '<' if cover.pop('little_endian') else '>'
+    lines = bytearray()
+    for y in range(height):
+        lines.append(0)
+        for (pixel,) in struct.iter_unpack(order + 'H', data[y * row:y * row + width * 2]):
+            lines += bytes(((pixel >> 11) * 255 // 31, (pixel >> 5 & 63) * 255 // 63,
+                            (pixel & 31) * 255 // 31))
+
+    def chunk(kind, body):
+        return (struct.pack('>I', len(body)) + kind + body +
+                struct.pack('>I', zlib.crc32(kind + body)))
+    path = Path(out).expanduser().resolve() if out else run_dir(name) / 'dock-cover.png'
+    path.write_bytes(b'\x89PNG\r\n\x1a\n' +
+                     chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) +
+                     chunk(b'IDAT', zlib.compress(bytes(lines))) + chunk(b'IEND', b''))
+    return {**state, 'cover': str(path), 'width': width, 'height': height}
+
+
 def set_headphones(name, plugged):
     """Plug plain headphones into the jack, or leave it empty."""
     run = run_dir(name)
@@ -1665,6 +1689,8 @@ def headphones_status(name):
 # What `launch` can plug in before the iPod starts.
 ACCESSORIES = {'radio': lambda name: accessory_plug(name, 'radio', wait=0),
                'dock-mic': lambda name: mic_plug(name, 'dock', wait=0),
+               'dock': lambda name: dock_plug(name, wait=0),
+               'tv-cable': lambda name: tv_plug(name, wait=0),
                'headset': lambda name: mic_plug(name, 'headset'),
                'no-headphones': lambda name: set_headphones(name, False)}
 

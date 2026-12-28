@@ -28,7 +28,7 @@ to choose the value at start-up.
 | `battery` | 844 | raw battery reading, 0 to 1023 | `PMUBATT` |
 | `accessory` | off | a dock accessory is plugged in | `PMUACCESSORY` |
 | `accessory-id` | 500000 | the accessory's identify resistor in ohms | `PMUACCESSORY` |
-| `tv-cable` | off | a TV is connected; the firmware does not learn of it, see [TV out](classic-hardware.md#tv-out) | |
+| `tv-cable` | off | a TV is connected; the firmware learns of it from a dock accessory, see [TV out](classic-hardware.md#tv-out) | |
 | `hold` | off | Hold switch | |
 | `line-in` | `silence` | what plays into the dock's line-in, see [Audio inputs](#audio-inputs) | |
 | `headset-mic` | `silence` | what the microphone in the headphone jack hears | |
