@@ -46,8 +46,9 @@
  * Pin 86 is the headphone jack's detect line, high while something is in it:
  * 2.0.5's TopPlugTask installs an EIC interrupt on it (0x081e427c, 0x08130718)
  * and HPhoneDetTask (0x08389e8c) announces its changes. The model keeps it high
- * whenever a drive is attached, so the iPod always has headphones in, and pulls
- * it low for a moment when a headset goes in or out. With no -drive it reads 0
+ * whenever a drive is attached and the jack is not empty, and pulls it low for
+ * a moment when a headset replaces headphones or the other way round. The jack
+ * is occupied at start-up. With no -drive the pin reads 0
  * and the machine behaves exactly as it did before this device existed.
  *
  * Every other pin reads 0, which is also exactly what the unimplemented device
@@ -133,9 +134,16 @@ struct IPodClassicGPIOState {
     /* Pin 86 again, for the EIC. */
     qemu_irq jack;
     QEMUTimer *jack_timer;
+    /* Nothing is in the jack. Survives a reset: nobody touched the plug. */
+    bool jack_empty;
 };
 
-/* Something else goes into the headphone jack: pin 86 drops for a moment. */
+/*
+ * Something goes into the headphone jack. In place of another plug, pin 86
+ * drops for a moment; into an empty jack, it rises at once.
+ */
 void ipod_classic_gpio_replug_jack(IPodClassicGPIOState *s);
+/* The plug comes out and the jack stays empty. */
+void ipod_classic_gpio_empty_jack(IPodClassicGPIOState *s);
 
 #endif /* HW_ARM_IPOD_CLASSIC_GPIO_H */

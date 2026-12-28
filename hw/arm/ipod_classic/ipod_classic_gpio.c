@@ -197,8 +197,20 @@ static void gpio_jack_back(void *opaque)
     gpio_set_jack(s, s->media_present);
 }
 
+void ipod_classic_gpio_empty_jack(IPodClassicGPIOState *s)
+{
+    timer_del(s->jack_timer);
+    s->jack_empty = true;
+    gpio_set_jack(s, false);
+}
+
 void ipod_classic_gpio_replug_jack(IPodClassicGPIOState *s)
 {
+    if (s->jack_empty) {
+        s->jack_empty = false;
+        gpio_set_jack(s, s->media_present);
+        return;
+    }
     gpio_set_jack(s, false);
     timer_mod(s->jack_timer,
               qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + GPIO_JACK_EMPTY_NS);
@@ -215,13 +227,11 @@ static void ipod_classic_gpio_reset(DeviceState *dev)
     memset(s->pdat, 0, sizeof(s->pdat));
 
     /*
-     * The one modelled input. CONVENIENCE VALUE, and it is the point of this
-     * device: 0x080aeca4 reads pin 86 to decide "mount" against "no media", so
-     * with a drive attached it has to be 1 or the user interface never starts.
-     * It is the headphone jack's detect line; see ipod_classic_gpio.h.
+     * The one modelled input: the headphone jack's detect line, see
+     * ipod_classic_gpio.h.
      */
     timer_del(s->jack_timer);
-    gpio_set_jack(s, s->media_present);
+    gpio_set_jack(s, s->media_present && !s->jack_empty);
     gpio_update_wheel_lines(s);
 }
 
@@ -245,13 +255,16 @@ static void ipod_classic_gpio_realize(DeviceState *dev, Error **errp)
 
 static int gpio_post_load(void *opaque, int version_id)
 {
+    if (version_id < 3) {
+        ((IPodClassicGPIOState *)opaque)->jack_empty = false;
+    }
     gpio_update_wheel_lines(opaque);
     return 0;
 }
 
 static const VMStateDescription vmstate_ipod_classic_gpio = {
     .name = TYPE_IPOD_CLASSIC_GPIO,
-    .version_id = 2,
+    .version_id = 3,
     .minimum_version_id = 1,
     .post_load = gpio_post_load,
     .fields = (VMStateField[]) {
@@ -261,6 +274,7 @@ static const VMStateDescription vmstate_ipod_classic_gpio = {
         VMSTATE_UINT32_ARRAY(punb, IPodClassicGPIOState, S5L8702_GPIO_GROUPS),
         VMSTATE_UINT32_ARRAY(punc, IPodClassicGPIOState, S5L8702_GPIO_GROUPS),
         VMSTATE_TIMER_PTR_V(jack_timer, IPodClassicGPIOState, 2),
+        VMSTATE_BOOL_V(jack_empty, IPodClassicGPIOState, 3),
         VMSTATE_END_OF_LIST()
     },
 };

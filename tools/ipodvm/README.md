@@ -283,6 +283,7 @@ permission the first time. It stops with `mic unplug` or another sound, and no
 other command turns it on.
 
 `launch --accessory radio|dock-mic|headset` plugs one in before the iPod starts.
+`launch --accessory no-headphones` starts with an empty jack.
 The dock holds one accessory at a time: the radio, a microphone, a TV cable or a
 serial accessory. A headset goes with any of them. `--record-audio` also writes
 `headphones.wav`, which holds the radio. `audio.wav` does not.
@@ -298,6 +299,13 @@ replaces that check itself, it is left alone; `status --json` then shows
 small daemon per VM (`accessory.py`), and `accessory.log` in the run directory
 lists its packets. The packets and the hardware are in
 [FM radio and microphones](../../docs/ipod/radio-and-microphones.md).
+
+## Headphones
+
+VMs start with plain headphones in the jack. `headphones unplug` leaves the jack
+empty, and playback pauses after about a second. `headphones plug` puts them back.
+`headphones status` shows what is in the jack. After `mic unplug --headset` plain
+headphones are in the jack.
 
 ## Reading the screen
 
@@ -361,6 +369,7 @@ edge (shown for about two seconds after scrolling).
 | `hold on\|off` | move the Hold switch while running (`on` = locked) |
 | `serial plug\|unplug\|status` | plug in or pull a dock serial accessory; `plug` takes the far end's `--rate`, `--format`, `--id` |
 | `radio …`, `mic …` | plug in and drive the FM radio, a dock microphone or a headset; see [Radio and microphones](#radio-and-microphones) |
+| `headphones plug\|unplug\|status` | plain headphones in the jack; see [Headphones](#headphones) |
 | `tv plug\|unplug\|status` | connect or pull a TV cable; `plug` takes `--type composite\|s-video\|component` |
 | `speed N` | run guest time N times faster (1–64) while running |
 | `hmp LINE…` | raw HMP command, e.g. `hmp info registers` |
@@ -454,7 +463,7 @@ claude mcp add ipodvm -- python3 /path/to/emulator/tools/ipodvm/mcp_server.py
 
 Tools: `disk_prepare`, `vm_launch` (`repo` names the firmware repository;
 relative paths resolve against it),
-`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_tv`, `vm_radio`, `vm_mic`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
+`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_tv`, `vm_radio`, `vm_mic`, `vm_headphones`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
 `press`, `select`, `menu`, `screenshot`, `wait`, `profile_keys`,
 `profile_dump`, `profile_control`, `hmp`, and the debugging tools `mem_read`,
 `mem_write`, `debug_break`, `debug_step` and `reg_write`. Results are JSON text; pass

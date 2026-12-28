@@ -176,6 +176,10 @@ TOOLS = [
           'count': {'type': 'integer', 'minimum': 1, 'description': 'press: 2 = double click'},
           'hold': {'type': 'number', 'description': 'press: seconds held, default 0.1'}},
          ['action']),
+    tool('vm_headphones', 'Plain headphones on a running VM. VMs start with them in. unplug '
+         'leaves the jack empty, plug puts them back. A headset is vm_mic.',
+         {'name': NAME,
+          'action': {'type': 'string', 'enum': ['plug', 'unplug', 'status']}}, ['action']),
     tool('vm_tv', 'TV cable on the dock connector of a running VM (firmware 2.0.5). plug: the '
          'firmware takes a TV cable as connected; TV out starts with a video or slideshow '
          'when its TV Out setting is On, and a TV window opens unless the VM is headless. '
@@ -380,6 +384,10 @@ def call(name, a):
             return core.mic_press(vm, a['button'], a.get('count', 1),
                                   a.get('hold', core.HEADSET_CLICK))
         return core.mic_status(vm)
+    if name == 'vm_headphones':
+        if a['action'] == 'status':
+            return core.headphones_status(vm)
+        return core.set_headphones(vm, a['action'] == 'plug')
     if name == 'vm_tv':
         if a['action'] == 'plug':
             return core.tv_plug(vm, a.get('type', 'composite'))
