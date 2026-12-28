@@ -72,7 +72,7 @@ on USB or battery it enters standby after about two minutes idle.
 reacts at once: unplugging the adapter leaves the Charging screen, and
 plugging in wakes it from standby. `status` reports the current value.
 
-`usb plug|unplug|eject|status|read|write` is a USB cable to a computer. `usb
+`usb plug|unplug|eject|play|silence|status|read|write` is a USB cable to a computer. `usb
 plug` turns VBUS on, then a host on the run's `usb.sock` resets and enumerates
 the iPod and mounts it the way macOS does (INQUIRY, TEST UNIT READY until the
 iPod hands over its volume, READ CAPACITY, PREVENT MEDIUM REMOVAL, a read of
@@ -335,13 +335,44 @@ ipodvm.py dock play 0 --in albums:3
 [Dock accessories](../../docs/ipod/dock-accessories.md).
 
 After `usb unplug` from a computer, wait until the main menu is back before a dock
-goes in. Firmware 2.0.5 crashes when one starts to browse while the iPod
+or a car goes in. Firmware 2.0.5 crashes when one starts to browse while the iPod
 still loads its library.
 
 VMs start with plain headphones in the jack. `headphones unplug` leaves the jack
 empty, and playback pauses after about a second. Playback does not pause while a dock
 is in. `headphones plug` puts them back. `headphones status` shows what is in the
 jack. After `mic unplug --headset` plain headphones are in the jack.
+
+## USB car and digital audio
+
+`car plug` connects the iPod to a car's USB port. The car takes the iPod's sound and
+controls it. It tries iAP2 first and then iAP1. `--iap1` or `--iap2` picks one. iAP2
+needs RepriseOS with the iAP2 Accessories extension.
+
+The commands are those of [`dock`](#docks-and-headphones), with `car` in place of
+`dock`. Over iAP2 only `press` and `now-playing` work.
+
+The sound goes to `usb-audio.wav` in the run directory. Each new connection and each
+new sample rate starts another file, such as `usb-audio-2.wav`. `car status` names the
+file and shows the rate and the length.
+
+`usb play` sends sound to an iPod with the USB Audio In extension. Set Settings >
+Computer to USB Audio, then use `usb plug --no-mount` and `usb play`.
+
+| Command | Does |
+| --- | --- |
+| `usb play [--tone HZ] [--rate 44100\|48000]` | plays a tone (default: 1 kHz at 48 kHz) |
+| `usb play --wav FILE` | plays a WAV once |
+| `usb silence` | stops the sound |
+
+`usb status` counts the packets. `late` goes up for every 0.1 s in which none could be
+sent, for example on a busy Mac or while the VM is paused. The sound can have a gap
+there. With 48 kHz sound `audio.wav` still says 44.1 kHz and
+plays too low.
+
+A radio, a dock microphone or a TV cable can be in the dock connector at the
+same time. The iPod refuses a `dock` while a car is in. The packets are in
+[Dock accessories](../../docs/ipod/dock-accessories.md#usb).
 
 ## Reading the screen
 
@@ -406,6 +437,7 @@ edge (shown for about two seconds after scrolling).
 | `serial plug\|unplug\|status` | plug in or pull a dock serial accessory; `plug` takes the far end's `--rate`, `--format`, `--id` |
 | `radio …`, `mic …` | plug in and drive the FM radio, a dock microphone or a headset; see [Radio and microphones](#radio-and-microphones) |
 | `dock …`, `headphones …` | plug in and drive a dock or an FM transmitter; empty the headphone jack; see [Docks and headphones](#docks-and-headphones) |
+| `car …` | connect a car over USB; see [USB car and digital audio](#usb-car-and-digital-audio) |
 | `tv plug\|unplug\|status` | connect or pull a TV cable; `plug` takes `--type composite\|s-video\|component` |
 | `speed N` | run guest time N times faster (1–64) while running |
 | `hmp LINE…` | raw HMP command, e.g. `hmp info registers` |
@@ -499,7 +531,7 @@ claude mcp add ipodvm -- python3 /path/to/emulator/tools/ipodvm/mcp_server.py
 
 Tools: `disk_prepare`, `vm_launch` (`repo` names the firmware repository;
 relative paths resolve against it),
-`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_tv`, `vm_radio`, `vm_mic`, `vm_dock`, `vm_headphones`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
+`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_tv`, `vm_radio`, `vm_mic`, `vm_dock`, `vm_car`, `vm_headphones`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
 `press`, `select`, `menu`, `screenshot`, `wait`, `profile_keys`,
 `profile_dump`, `profile_control`, `hmp`, and the debugging tools `mem_read`,
 `mem_write`, `debug_break`, `debug_step` and `reg_write`. Results are JSON text; pass

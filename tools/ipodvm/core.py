@@ -1112,6 +1112,10 @@ def stop_usb_host(run):
     if pid:
         with contextlib.suppress(ProcessLookupError):
             os.kill(pid, 15)
+        for _ in range(50):
+            if not pid_alive(pid):
+                break
+            time.sleep(0.1)
 
 
 def _usb_call(run, request, timeout=600.0):
@@ -1126,13 +1130,11 @@ def _usb_call(run, request, timeout=600.0):
         raise Failure(f'usb: no answer from the USB host in {timeout:.0f} s')
 
 
-def usb_plug(name, mount=True, charge_only=False):
-    """Plug a USB cable into a running VM.
+REPLUG_TIME = 3.0       # an iPod misses a cable that comes back sooner
 
-    VBUS goes on, then a host attaches, resets and enumerates the iPod and,
-    with `mount`, sends what a Mac sends on mount, which starts disk mode.
-    `charge_only` is a cable to a charger: VBUS alone.
-    """
+
+def _usb_free(name):
+    """The run, once its USB port is free. Remembers the power for usb_unplug."""
     run = run_dir(name)
     if usb_host_pid(run):
         raise Failure(f'{name}: a USB cable is already plugged in')
@@ -1142,22 +1144,40 @@ def usb_plug(name, mount=True, charge_only=False):
     if previous != 'usb':
         record['power_before_usb'] = previous
         (run / 'launch.json').write_text(json.dumps(record, indent=2) + '\n')
-    if charge_only:
-        result = set_power(name, 'usb')
-        return {'name': name, 'cable': 'charger', 'power': result['power']}
+    with contextlib.suppress(OSError):
+        out = time.time() - (run / 'usb.unplugged').stat().st_mtime
+        time.sleep(min(max(REPLUG_TIME - out, 0), REPLUG_TIME))
+    return run
+
+
+def _start_usb_host(run, program, *options):
+    """Start what sits at the other end of the cable, and wait for its socket."""
     if not (run / 'usb.sock').exists():
-        raise Failure(f'{name}: launched without a USB host link; relaunch it')
+        raise Failure(f'{run.name}: launched without a USB host link; relaunch it')
     (run / 'usbhost.sock').unlink(missing_ok=True)
     with (run / 'usbhost.log').open('a') as output:
-        subprocess.Popen([sys.executable, str(TOOL / 'usbhost.py'), 'serve', str(run)],
+        subprocess.Popen([sys.executable, str(TOOL / program), 'serve', str(run), *options],
                          stdout=output, stderr=subprocess.STDOUT,
                          stdin=subprocess.DEVNULL, start_new_session=True)
     for _ in range(50):
         if (run / 'usbhost.sock').exists():
-            break
+            return
         time.sleep(0.1)
-    else:
-        raise Failure(f'{name}: the USB host did not start; see {run / "usbhost.log"}')
+    raise Failure(f'{run.name}: the USB host did not start; see {run / "usbhost.log"}')
+
+
+def usb_plug(name, mount=True, charge_only=False):
+    """Plug a USB cable into a running VM.
+
+    VBUS goes on, then a host attaches, resets and enumerates the iPod and,
+    with `mount`, sends what a Mac sends on mount, which starts disk mode.
+    `charge_only` is a cable to a charger: VBUS alone.
+    """
+    run = _usb_free(name)
+    if charge_only:
+        result = set_power(name, 'usb')
+        return {'name': name, 'cable': 'charger', 'power': result['power']}
+    _start_usb_host(run, 'usbhost.py')
     set_power(name, 'usb')
     try:
         reply = _usb_call(run, {'cmd': 'plug', 'mount': mount})
@@ -1187,6 +1207,7 @@ def usb_unplug(name):
     power = record.pop('power_before_usb', 'battery')
     (run / 'launch.json').write_text(json.dumps(record, indent=2) + '\n')
     result = set_power(name, power)
+    (run / 'usb.unplugged').touch()
     return {'name': name, 'power': result['power'], 'previous': result['previous'],
             'state': reply.get('state', 'detached')}
 
@@ -1198,7 +1219,23 @@ def usb_status(name):
             power = qmp.execute('qom-get', {'path': '/machine', 'property': 'power'})
         return {'name': name, 'cable': 'charger' if power == 'usb' else None,
                 'state': 'detached'}
-    return {'name': name, 'cable': 'computer', **_usb_call(run, {'cmd': 'status'})}
+    state = _usb_call(run, {'cmd': 'status'})
+    return {'name': name, 'cable': state.get('accessory', 'computer'), **state}
+
+
+def usb_play(name, tone=None, wav=None, rate=None):
+    """Send sound to an iPod that is a USB audio device."""
+    run = run_dir(name)
+    if tone is not None and wav:
+        raise Failure('choose a tone or a WAV')
+    if wav:
+        wav = str(Path(wav).expanduser().resolve())
+    return {'name': name, 'cable': 'computer',
+            **_usb_call(run, {'cmd': 'play', 'tone': tone, 'wav': wav, 'rate': rate})}
+
+
+def usb_silence(name):
+    return {'name': name, 'cable': 'computer', **_usb_call(run_dir(name), {'cmd': 'silence'})}
 
 
 def usb_eject(name):
@@ -1358,9 +1395,20 @@ def iap_accept(run, accept):
     """Have the iPod accept any accessory signature, or check signatures again.
 
     Returns who decides: 'emulator', 'iPod', or 'firmware' where the running
-    firmware has replaced a call itself. That call is left alone."""
+    firmware has replaced a call itself. That call is left alone. A car and a
+    dock accessory can ask at the same time: each leaves a file while it needs
+    the calls skipped, and QMP admits one of them at a time."""
     decides = 'emulator' if accept else 'iPod'
+    mine = run / f'.iap-accept-{os.getpid()}'
     with QMP(run) as qmp:
+        if accept:
+            mine.touch()
+        else:
+            mine.unlink(missing_ok=True)
+            for other in run.glob('.iap-accept-*'):
+                if pid_alive(int(other.name.rsplit('-', 1)[1])):
+                    return 'emulator'
+                other.unlink(missing_ok=True)
         running = qmp.running()
         try:
             with GDB(run) as gdb:           # pauses the guest
@@ -1471,11 +1519,14 @@ def accessory_unplug(name, kind=None):
 def accessory_request(name, kind, **request):
     """Pass one request to the plugged-in accessory."""
     run = run_dir(name)
-    state = _accessory_call(run, {'cmd': 'status'})
-    if state['accessory'] != kind:
-        raise Failure(f'the dock connector has no {kind} in it but {dock_accessory(run)}')
+    call, place = ((_usb_call, 'USB port') if kind == 'car' else
+                   (_accessory_call, 'dock connector'))
+    state = call(run, {'cmd': 'status'})
+    found = state.get('accessory', 'computer')
+    if found != kind:
+        raise Failure(f'the {place} has no {kind} in it but: {found}')
     if request.get('cmd', 'status') != 'status':
-        state = _accessory_call(run, request)
+        state = call(run, request)
     return {'name': name, **state}
 
 
@@ -1643,9 +1694,9 @@ def dock_path(entries):
     return path
 
 
-def dock_cover(name, out=None):
+def dock_cover(name, out=None, kind='dock'):
     """Save the cover the iPod sends for the playing track as a PNG."""
-    state = accessory_request(name, 'dock', cmd='cover')
+    state = accessory_request(name, kind, cmd='cover')
     cover = state.pop('cover')
     width, height, row = cover['width'], cover['height'], cover['row']
     data = bytes.fromhex(cover.pop('pixels'))
@@ -1665,6 +1716,39 @@ def dock_cover(name, out=None):
                      chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) +
                      chunk(b'IDAT', zlib.compress(bytes(lines))) + chunk(b'IEND', b''))
     return {**state, 'cover': str(path), 'width': width, 'height': height}
+
+
+CAR_PROTOCOLS = ('iap1', 'iap2')
+
+
+def car_plug(name, protocol=None, wait=30.0):
+    """Plug the iPod into a car's USB port and wait until it has accepted the car.
+    Without a protocol the car tries iAP2 first."""
+    if protocol not in (None, *CAR_PROTOCOLS):
+        raise Failure(f'unknown protocol {protocol!r}; use {list(CAR_PROTOCOLS)}')
+    run = _usb_free(name)
+    set_power(name, 'usb')
+    try:
+        _start_usb_host(run, 'headunit.py', json.dumps({'protocol': protocol}))
+        deadline = time.time() + wait
+        while True:
+            state = accessory_request(name, 'car')
+            if (state['state'] == 'ready' or 'refused' in state['state'] or
+                    time.time() > deadline):
+                return state
+            time.sleep(0.3)
+    except Failure:
+        stop_usb_host(run)
+        with contextlib.suppress(Failure):
+            usb_unplug(name)
+        raise
+
+
+def car_unplug(name):
+    run = run_dir(name)
+    if not usb_host_pid(run) or _usb_call(run, {'cmd': 'status'}).get('accessory') != 'car':
+        raise Failure('the USB port has no car in it')
+    return usb_unplug(name)
 
 
 def set_headphones(name, plugged):

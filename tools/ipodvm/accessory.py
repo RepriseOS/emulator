@@ -735,6 +735,7 @@ class Session:
 
     INFO = {4: bytes([1, 0, 0]), 5: bytes([1, 0, 0])}
 
+    # headunit.py has its own.
     SOCKET, PID_FILE, LOG = 'accessory.sock', 'accessory.pid', 'accessory.log'
 
     def __init__(self, run, kind, options):
@@ -955,6 +956,8 @@ class Session:
     def update_accept(self):
         accept = self.accept
         if accept != self.accepting:
+            if accept:
+                self.accepting = None       # if this fails, it still has to be undone
             decides = core.iap_accept(self.run, accept)
             self.accepting = accept
             if accept:

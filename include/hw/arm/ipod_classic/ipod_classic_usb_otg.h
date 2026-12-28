@@ -83,6 +83,9 @@ struct IPodClassicUSBOTGState {
     bool setup_pending;
     uint8_t setup[8];
 
+    /* When the firmware last enabled an endpoint, IN and OUT. Not migrated. */
+    int64_t armed_ns[2][S5L8702_OTG_EPS];
+
     /* Host link framing. */
     uint8_t rx[4 + 4096];
     uint32_t rx_len;

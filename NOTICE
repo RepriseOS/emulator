@@ -45,6 +45,9 @@ Third-party work included or built upon:
   (https://github.com/RepriseOS/extensions): the idea of answering the iPod's
   accessory signature check at its call sites, in tools/ipodvm. No code from it
   is included.
+- RepriseOS iAP2 Accessories (https://github.com/RepriseOS/extensions), which
+  builds on RevisionOS Car Audio by 0xAu and PodBox by AnthonyF: the packets of
+  an iAP2 car, in tools/ipodvm/headunit.py. No code from them is included.
 - The S5L8702 QEMU work of freemyipod (https://github.com/freemyipod/qemu):
   reference for hardware behaviour. No code from it is included.
 

@@ -11,10 +11,14 @@ A plugged-in cable outlives any one CLI call, so a small daemon holds the
 link (`python3 usbhost.py serve <run>`). It listens on the run's usbhost.sock
 for one JSON request per line and answers with one JSON line; core.py starts
 it on `usb plug` and stops it on `usb unplug`.
+
+`usb play` sends sound to an iPod that shows up as a USB Audio 2.0 device, which
+RepriseOS's USB Audio In extension does.
 """
 
 import base64
 import json
+import math
 import os
 from pathlib import Path
 import socket
@@ -22,6 +26,7 @@ import struct
 import sys
 import threading
 import time
+import wave
 
 OK, NAK, STALL, NODEV = range(4)
 
@@ -49,9 +54,11 @@ class SCSIError(USBError):
 
 
 class Link:
-    """One connection to the OTG model's host link."""
+    """One connection to the OTG model's host link. Threads share it one
+    request at a time."""
 
     def __init__(self, path, timeout=10.0):
+        self.lock = threading.Lock()
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.settimeout(timeout)
         self.sock.connect(str(path))
@@ -71,9 +78,10 @@ class Link:
     def request(self, op, ep=0, data=b'', length=None):
         if length is None:
             length = len(data)
-        self.sock.sendall(struct.pack('<BBH', ord(op), ep, length) + data)
-        status, _, n = struct.unpack('<BBH', self._recv(4))
-        return status, self._recv(n) if n else b''
+        with self.lock:
+            self.sock.sendall(struct.pack('<BBH', ord(op), ep, length) + data)
+            status, _, n = struct.unpack('<BBH', self._recv(4))
+            return status, self._recv(n) if n else b''
 
     def query(self):
         _, reply = self.request('Q')
@@ -242,6 +250,19 @@ class Device:
         self.log(f'enumerated {self.info}')
         return self.info
 
+    def configure(self):
+        """Reset and select the only configuration, whatever it holds."""
+        control = self.host.control
+        self.link.reset()
+        control(0x80, 6, 0x100, 0, length=64)
+        self.link.reset()
+        control(0x00, 5, 1)
+        time.sleep(0.002)
+        head = control(0x80, 6, 0x200, 0, length=9)
+        config = control(0x80, 6, 0x200, 0, length=head[2] | head[3] << 8)
+        control(0x00, 9, config[5])
+        return config
+
     def scsi(self, cdb, data_in=0, data_out=b'', timeout=30.0):
         """One BOT command. Returns (status, data); status 0 is good."""
         self.tag = (self.tag + 1) & 0xffffffff
@@ -340,6 +361,113 @@ class Device:
         self.command(bytes([0x1b, 0, 0, 0, 0x02, 0]))       # STOP, eject
 
 
+# ---- USB Audio 2.0 ----------------------------------------------------------
+
+AUDIO_RATES = (44100, 48000)
+AUDIO_WAIT = 25.0           # s for the iPod to come back as an audio device
+AUDIO_LAG = 0.1             # s the player may fall behind and still catch up
+
+
+def parse_audio(config):
+    """The entities and the endpoint of a USB Audio 2.0 device, or None."""
+    found, interface, at = {}, None, 0
+    while at + 2 <= len(config) and config[at]:
+        length, kind = config[at], config[at + 1]
+        if kind == 4:
+            interface = config[at:at + length]
+            if interface[5:7] == b'\1\1':
+                found['control'] = interface[2]
+        elif kind == 0x24 and interface and interface[5:7] == b'\1\1':
+            if config[at + 2] == 0x0a:              # clock source
+                found['clock'] = config[at + 3]
+        elif kind == 5 and interface and interface[5:7] == b'\1\2':
+            if config[at + 3] & 3 == 1 and not config[at + 2] & 0x80:
+                found.update(interface=interface[2], alternate=interface[3],
+                             endpoint=config[at + 2])
+        elif kind == 5 and interface and interface[5] == 3 and config[at + 2] & 0x80:
+            found['keys'] = config[at + 2]
+        at += length
+    return found if {'control', 'clock', 'interface'} <= set(found) else None
+
+
+def tone_frames(hertz, rate):
+    """Endless 16-bit stereo sine, in pieces of any size."""
+    at = 0
+    count = yield
+    while True:
+        samples = (round(8000 * math.sin(2 * math.pi * hertz * (at + i) / rate))
+                   for i in range(count))
+        data = b''.join(struct.pack('<hh', sample, sample) for sample in samples)
+        at = (at + count) % rate            # whole hertz: the phase repeats every second
+        count = yield data
+
+
+def wav_frames(path):
+    """The same from a WAV file; ends with it."""
+    with wave.open(str(path), 'rb') as source:
+        channels = source.getnchannels()
+        count = yield
+        while data := source.readframes(count):
+            if channels == 1:
+                data = b''.join(data[i:i + 2] * 2 for i in range(0, len(data), 2))
+            count = yield data
+
+
+class Player:
+    """Sends one packet per millisecond to the iPod's audio endpoint."""
+
+    def __init__(self, link, audio, rate, frames, source):
+        self.link, self.audio, self.rate = link, audio, rate
+        self.frames, self.source = frames, source
+        self.packets, self.late, self.keys = 0, 0, []
+        self.error = None
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+
+    def run(self):
+        try:
+            self.play()
+        except (USBError, OSError) as error:
+            self.error = str(error)
+        self.stop.set()
+
+    def play(self):
+        next(self.frames)
+        due = time.monotonic()
+        packet = None
+        while not self.stop.is_set():
+            if packet is None:
+                ms = self.packets
+                count = (ms + 1) * self.rate // 1000 - ms * self.rate // 1000
+                try:
+                    packet = self.frames.send(count)
+                except StopIteration:
+                    return
+            wait = due - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            elif wait < -AUDIO_LAG:
+                self.late += 1
+                due = time.monotonic()
+            status, _ = self.link.request('O', self.audio['endpoint'], packet)
+            if status == NODEV:
+                raise USBError('the device left the bus')
+            if status != OK:
+                time.sleep(0.0003)      # not armed yet: the same packet again
+                continue
+            packet, due = None, due + 0.001
+            self.packets += 1
+            if self.packets % 20 == 0 and 'keys' in self.audio:
+                status, report = self.link.request('I', self.audio['keys'], length=64)
+                if status == OK and any(report):
+                    self.keys = (self.keys + [report.hex()])[-20:]
+
+    def status(self):
+        return {'source': self.source, 'rate': self.rate, 'playing': not self.stop.is_set(),
+                'packets': self.packets, 'late': self.late, 'keys': self.keys,
+                **({'error': self.error} if self.error else {})}
+
+
 # ---- daemon -----------------------------------------------------------------
 
 class Daemon:
@@ -352,6 +480,8 @@ class Daemon:
         self.state = 'detached'
         self.mounted = False
         self.error = None
+        self.player = None
+        self.streaming = False          # the audio interface's alternate setting is on
         self.stop = threading.Event()
         try:
             self.qemu_pid = int((self.run / 'pid').read_text())
@@ -374,11 +504,14 @@ class Daemon:
 
     def status(self):
         return dict(self.link.query(), state=self.state, mounted=self.mounted,
-                    error=self.error, device=self.device.info)
+                    error=self.error, device=self.device.info,
+                    **({'audio': self.player.status()} if self.player else {}))
 
     def handle(self, request):
         cmd = request.get('cmd')
         dev = self.device
+        if cmd in ('mount', 'read', 'write', 'eject') and not dev.msc:
+            raise USBError('the iPod is not connected as a disk')
         if cmd == 'status':
             return self.status()
         if cmd == 'plug':
@@ -406,17 +539,94 @@ class Daemon:
             dev.eject()
             self.mounted, self.state = False, 'ejected'
             return self.status()
+        if cmd == 'play':
+            self.play(request)
+            return self.status()
+        if cmd == 'silence':
+            self.silence()
+            return self.status()
         if cmd == 'unplug':
+            self.silence()
             self.link.request('D')
             self.state, self.mounted = 'detached', False
             self.stop.set()
             return self.status()
         raise USBError(f'unknown command {cmd!r}')
 
+    def play(self, request):
+        rate, path = request.get('rate'), request.get('wav')
+        if path:
+            with wave.open(path, 'rb') as source:
+                if source.getsampwidth() != 2 or source.getnchannels() > 2:
+                    raise USBError('the WAV must have 16-bit samples and one or two channels')
+                if rate and rate != source.getframerate():
+                    raise USBError(f'the WAV has {source.getframerate()} Hz, not {rate}')
+                rate = source.getframerate()
+        rate = rate or 48000
+        if rate not in AUDIO_RATES:
+            raise USBError(f'the rate must be one of {list(AUDIO_RATES)}, not {rate}')
+        tone = int(request.get('tone') or 1000)
+        self.silence()
+        audio = self.audio = self.audio_device()
+        control = self.device.host.control
+        control(0x21, 1, 0x0100, audio['clock'] << 8 | audio['control'],
+                data=struct.pack('<I', rate))
+        control(0x01, 11, audio['alternate'], audio['interface'])
+        self.streaming = True
+        frames = wav_frames(path) if path else tone_frames(tone, rate)
+        self.state = 'audio'
+        self.player = Player(self.link, audio, rate, frames, path or f'{tone} Hz')
+        self.player.thread.start()
+
+    def silence(self):
+        if self.player:
+            self.player.stop.set()
+            self.player.thread.join()
+        if self.streaming:
+            self.streaming = False
+            try:
+                self.device.host.control(0x01, 11, 0, self.audio['interface'])
+            except (USBError, OSError) as error:
+                self.log(f'silence: {error}')
+
+    def no_disk(self):
+        """The iPod is no disk any more, or not yet."""
+        self.device.msc = self.device.block_size = self.device.blocks = None
+        self.mounted = False
+
+    def audio_device(self):
+        """The iPod as an audio device. It comes up as a disk first and starts
+        its USB connection again."""
+        device, deadline = self.device, time.monotonic() + AUDIO_WAIT
+        while True:
+            try:
+                device.wait_connected(timeout=1.0)
+                audio = parse_audio(device.configure())
+                if audio:
+                    self.no_disk()
+                    device.info = {'interface': audio['interface'],
+                                   'audio_out': f'{audio["endpoint"]:#04x}'}
+                    return audio
+                if not device.msc:
+                    device.enumerate()
+                while time.monotonic() < deadline:
+                    device.test_unit_ready()
+                    time.sleep(0.2)
+            except USBError as error:
+                self.log(f'waiting for USB audio: {error}')
+                self.no_disk()
+                self.state = 'attached'
+            if time.monotonic() > deadline:
+                raise USBError('the iPod is no audio device; install USB Audio In and set '
+                               'Settings > Computer to USB Audio')
+            time.sleep(0.1)
+
     def poll(self):
-        """Poll the medium while mounted, as macOS does."""
+        """Poll the medium while mounted, as macOS does. End the stream after a WAV."""
         while not self.stop.wait(POLL_INTERVAL):
             with self.lock:
+                if self.streaming and self.player and self.player.stop.is_set():
+                    self.silence()
                 if not self.mounted or self.stop.is_set():
                     continue
                 try:
