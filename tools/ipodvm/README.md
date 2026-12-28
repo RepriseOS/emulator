@@ -241,11 +241,12 @@ row, and Settings a Radio Regions row. `radio unplug` takes it out.
 
 | Command | Does |
 | --- | --- |
-| `radio plug [--stations FILE]` | radio in; returns once the iPod has accepted it |
+| `radio plug [--stations FILE] [--tagging]` | radio in; returns once the iPod has accepted it |
 | `radio status` | frequency, station and power |
 | `radio stations FILE` | replaces the stations while the radio is in |
 | `radio rds [--mhz N] [--station NAME] [--text TEXT]` | changes a station's name or text (default: the tuned station) |
 | `radio press play\|up\|down\|next\|prev` | presses a button on the remote |
+| `radio tag [--title NAME] [--artist NAME]` | tags the song that plays; needs `--tagging` |
 
 The stations are made up. Between them the radio plays noise. A stations file is a
 JSON list. Only `mhz` is required:
@@ -259,6 +260,10 @@ JSON list. Only `mhz` is required:
 `tone[,hz=N][,db=N][,beat=N][,noise=N]` or
 `wav[,db=N][,noise=N],path=/absolute/file.wav`. An empty list is a radio without
 reception.
+
+`radio tag` is the Tag button of a radio. The iPod stores a `.plist` with the song
+and a signature in `/iPod_Control/Device/Accessories/Tags`. The title is the radio
+text unless `--title` names one.
 
 `mic plug --dock` is a microphone in the dock. `mic plug --headset` is a headset
 with a microphone and a remote in the headphone jack. Both bring up Voice Memos.
@@ -282,9 +287,9 @@ permission the first time. It stops with `mic unplug` or another sound, and no
 other command turns it on.
 
 `launch --accessory NAME` plugs one in before the iPod starts. NAME is `radio`,
-`dock-mic`, `headset`, `dock`, `tv-cable` or `no-headphones`.
+`dock-mic`, `headset`, `dock`, `tv-cable`, `speakers` or `no-headphones`.
 The dock connector holds one accessory at a time: the radio, a microphone, a
-[dock](#docks-and-headphones), a TV cable or a serial accessory. A
+[dock or speakers](#docks-and-headphones), a TV cable or a serial accessory. A
 headset goes with any of them. `--record-audio` also writes `headphones.wav`, which
 holds the radio. `audio.wav` does not.
 
@@ -334,6 +339,11 @@ ipodvm.py dock play 0 --in albums:3
 `browse` and `play` need a display dock. The packets are in
 [Dock accessories](../../docs/ipod/dock-accessories.md).
 
+`speakers plug` is a speaker dock with tone presets. The main menu gets a Speakers
+row with Tone Control and Backlight. `speakers status` names the preset that was
+chosen on the iPod. `--preset NAME` replaces the presets and can be repeated.
+`speakers unplug` takes it out.
+
 After `usb unplug` from a computer, wait until the main menu is back before a dock
 or a car goes in. Firmware 2.0.5 crashes when one starts to browse while the iPod
 still loads its library.
@@ -370,7 +380,7 @@ sent, for example on a busy Mac or while the VM is paused. The sound can have a 
 there. With 48 kHz sound `audio.wav` still says 44.1 kHz and
 plays too low.
 
-A radio, a dock microphone or a TV cable can be in the dock connector at the
+A radio, a dock microphone, speakers or a TV cable can be in the dock connector at the
 same time. The iPod refuses a `dock` while a car is in. The packets are in
 [Dock accessories](../../docs/ipod/dock-accessories.md#usb).
 
@@ -437,6 +447,7 @@ edge (shown for about two seconds after scrolling).
 | `serial plug\|unplug\|status` | plug in or pull a dock serial accessory; `plug` takes the far end's `--rate`, `--format`, `--id` |
 | `radio …`, `mic …` | plug in and drive the FM radio, a dock microphone or a headset; see [Radio and microphones](#radio-and-microphones) |
 | `dock …`, `headphones …` | plug in and drive a dock or an FM transmitter; empty the headphone jack; see [Docks and headphones](#docks-and-headphones) |
+| `speakers …` | plug in a speaker dock; see [Docks and headphones](#docks-and-headphones) |
 | `car …` | connect a car over USB; see [USB car and digital audio](#usb-car-and-digital-audio) |
 | `tv plug\|unplug\|status` | connect or pull a TV cable; `plug` takes `--type composite\|s-video\|component` |
 | `speed N` | run guest time N times faster (1–64) while running |
@@ -531,7 +542,7 @@ claude mcp add ipodvm -- python3 /path/to/emulator/tools/ipodvm/mcp_server.py
 
 Tools: `disk_prepare`, `vm_launch` (`repo` names the firmware repository;
 relative paths resolve against it),
-`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_tv`, `vm_radio`, `vm_mic`, `vm_dock`, `vm_car`, `vm_headphones`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
+`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_tv`, `vm_radio`, `vm_mic`, `vm_dock`, `vm_speakers`, `vm_car`, `vm_headphones`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
 `press`, `select`, `menu`, `screenshot`, `wait`, `profile_keys`,
 `profile_dump`, `profile_control`, `hmp`, and the debugging tools `mem_read`,
 `mem_write`, `debug_break`, `debug_step` and `reg_write`. Results are JSON text; pass

@@ -1,6 +1,6 @@
 """Accessories for the emulated iPod's dock connector: Apple's Radio Remote,
-a dock microphone, docks with a remote or a display, an FM transmitter and a
-TV cable.
+a dock microphone, docks with a remote or a display, speakers, an FM transmitter
+and a TV cable.
 
 All speak iAP over the dock serial line (serialhost.py). The radio and the
 microphone play into the line-in (the machine's line-in property). An accessory
@@ -8,7 +8,7 @@ outlives any one CLI call, so a small daemon plays it
 (`python3 accessory.py serve <run> <kind>`).
 It listens on the run's accessory.sock for one JSON request per line and
 answers with one JSON line. core.py starts it on `radio plug`,
-`mic plug --dock`, `dock plug` and `tv plug`. Every packet goes to
+`mic plug --dock`, `dock plug`, `speakers plug` and `tv plug`. Every packet goes to
 the run's accessory.log.
 
 AUTHENTICATION. The iPod only opens most lingoes to an accessory that signs a
@@ -30,6 +30,8 @@ SOURCES
     apps/iap/iap-lingo0.c, iap-lingo2.c, iap-lingo3.c and iap-lingo4.c,
     GPL-2.0-or-later. Protocol facts, no code. Checked in VMs with firmware
     2.0.5.
+  Speaker and song tag packets: static disassembly of firmware 2.0.5 by
+    RepriseOS/reversing (docs/2.0.5/accessories.md). Checked in VMs.
   TV cable: static disassembly of firmware 2.0.5 (0x08185e18 marks an
     authenticated accessory, 0x08187254 takes the preferences).
   Skipping the signature check at its call sites: the idea of RepriseOS's
@@ -41,6 +43,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 import json
 import os
 from pathlib import Path
+import plistlib
 import queue
 import signal
 import socket
@@ -63,9 +66,10 @@ CLIENT_TIMEOUT = 5.0        # s for a client to send its request
 MOST_SECONDS = 30           # that a request may take on purpose
 
 GENERAL, MICROPHONE, SIMPLE_REMOTE, DISPLAY_REMOTE, EXTENDED = 0, 1, 2, 3, 4
-TRANSMITTER, TUNER = 5, 7
+TRANSMITTER, TUNER, SPEAKERS, STORAGE = 5, 7, 8, 12
 # The command each lingo acknowledges with: status, then the command it is about.
-ACK_COMMAND = {GENERAL: 0x02, SIMPLE_REMOTE: 0x01, DISPLAY_REMOTE: 0x00, EXTENDED: 0x01}
+ACK_COMMAND = {GENERAL: 0x02, SIMPLE_REMOTE: 0x01, DISPLAY_REMOTE: 0x00, EXTENDED: 0x01,
+               STORAGE: 0x00}
 ACK_NAMES = {1: 'unknown database category', 2: 'command failed', 3: 'out of resources',
              4: 'bad parameter', 5: 'unknown ID', 7: 'not authenticated'}
 ACK_OK, ACK_BAD_PARAMETER = 0, 4
@@ -277,8 +281,15 @@ class Tuner(Device):
     RDS_PERIOD = 2.0
     BUTTONS = {'play': 0x01, 'up': 0x02, 'down': 0x04, 'next': 0x08, 'prev': 0x10}
 
-    def __init__(self, session, stations=None, **_):
+    WRITE_SIZE = 500        # what the iPod takes of a file at once
+    TAG_FILE = 1
+
+    def __init__(self, session, stations=None, tagging=False, **_):
         super().__init__(session)
+        if tagging:
+            self.lingoes = (*self.lingoes, STORAGE)
+            self.key = 0xdddd       # the only ID without a certificate that has lingo 12
+        self.tags = 0
         self.stations = load_stations(DEFAULT_STATIONS if stations is None else stations)
         self.clear()
 
@@ -441,10 +452,36 @@ class Tuner(Device):
     def ready(self):
         return 1 << self.RDS_NAME | 1 << self.RDS_TEXT if self.station else 0
 
+    def tag(self, request):
+        """The radio's Tag button: a file about the song goes to the iPod."""
+        if STORAGE not in self.lingoes:
+            raise AccessoryError('this radio cannot tag; use radio plug --tagging')
+        if not self.session.authenticated:
+            raise AccessoryError(f'the iPod has not accepted the radio: {self.session.state}')
+        if not self.station:
+            raise AccessoryError('the radio is off or receives no station')
+        title = request.get('title') or self.station['text'] or 'Unknown'
+        # The iPod stores the file as it comes. The keys are assumed.
+        file = plistlib.dumps({
+            'MajorVersion': 1, 'MinorVersion': 1, 'ManufacturerName': 'ipodvm',
+            'DeviceName': self.model, 'MarkedTracks': [{
+                'Name': title, 'Artist': request.get('artist') or 'Unknown',
+                'StationFrequency': f'{self.khz / 1000:g}',
+                'StationCallLetters': self.station['name'],
+                'TimeStamp': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}]})
+        ask = self.session.ask
+        handle = ask(STORAGE, 0x12, [self.TAG_FILE], 0x04)[:1]
+        for at in range(0, len(file), self.WRITE_SIZE):
+            ask(STORAGE, 0x07, at.to_bytes(4, 'big') + handle + file[at:at + self.WRITE_SIZE])
+        ask(STORAGE, 0x08, handle)
+        self.tags += 1
+        return {'tagged': title, 'bytes': len(file)}
+
     def status(self):
         station = self.station
         return {'power': self.power, 'mhz': self.khz / 1000, 'band': self.BANDS[self.band],
                 'signal': self.signal(), 'station': station and dict(station),
+                'tags': self.tags if STORAGE in self.lingoes else None,
                 'stations': [khz / 1000 for khz in sorted(self.stations)]}
 
     def request(self, request):
@@ -472,6 +509,8 @@ class Tuner(Device):
             self.session.send(SIMPLE_REMOTE, 0x00, [self.BUTTONS[request['button']]])
             self.session.later(0.15, lambda: self.session.send(SIMPLE_REMOTE, 0x00, [0]))
             return {}
+        if request['cmd'] == 'tag':
+            return self.tag(request)
         return super().request(request)
 
 
@@ -493,6 +532,42 @@ def seconds(request, name, default):
     if not 0 <= value <= MOST_SECONDS:
         raise AccessoryError(f'{name} must be 0 to {MOST_SECONDS} seconds')
     return value
+
+
+class Speakers(Device):
+    """A speaker dock with tone presets: main menu > Speakers > Tone Control."""
+
+    kind = 'speakers'
+    lingoes = (GENERAL, SPEAKERS)
+    model = 'ipodvm Speakers'
+    PRESETS = ('Flat', 'Bass Boost', 'Treble Boost', 'Night')
+
+    def __init__(self, session, presets=None, **_):
+        super().__init__(session)
+        self.presets = [str(name) for name in (self.PRESETS if presets is None else presets)]
+        if len(self.presets) > 255 or any(len(n.encode()) > 120 for n in self.presets):
+            raise AccessoryError('at most 255 presets, with names of up to 120 bytes')
+        self.current = 0
+
+    def handle(self, lingo, command, data):
+        if lingo != SPEAKERS:
+            return
+        send = self.session.send
+        if command == 0x01:
+            send(SPEAKERS, 0x02, [self.current])
+        elif command == 0x03 and data:          # the iPod's user picks a preset
+            known = data[0] < len(self.presets)
+            if known:
+                self.current = data[0]
+            send(SPEAKERS, 0x00, [ACK_OK if known else ACK_BAD_PARAMETER, command])
+        elif command == 0x04:
+            send(SPEAKERS, 0x05, [len(self.presets)])
+        elif command == 0x06 and data and data[0] < len(self.presets):
+            send(SPEAKERS, 0x07, data[:1] + self.presets[data[0]].encode() + b'\0')
+
+    def status(self):
+        return {'presets': self.presets,
+                'preset': self.presets[self.current] if self.presets else None}
 
 
 class Dock(Device):
@@ -725,7 +800,8 @@ class TVCable(Device):
         return {'signal': self.signal}
 
 
-KINDS = {'radio': Tuner, 'microphone': Microphone, 'dock': Dock, 'tv': TVCable}
+KINDS = {'radio': Tuner, 'microphone': Microphone, 'dock': Dock, 'tv': TVCable,
+         'speakers': Speakers}
 
 
 # ---- the session -----------------------------------------------------------
