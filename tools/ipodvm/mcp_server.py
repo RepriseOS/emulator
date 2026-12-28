@@ -94,7 +94,8 @@ TOOLS = [
          ['base', 'out']),
     tool('vm_list', 'List VMs under /tmp/ipodvm with their window titles (owner session).'),
     tool('vm_status', 'Run state, PC/LR, whether the firmware is in standby (asleep), '
-         'power, persist, speed, hold and battery settings.', {'name': NAME}),
+         'power, persist, speed, hold and battery settings, and video frames decoded.',
+         {'name': NAME}),
     tool('vm_power', 'Plug in or unplug external power on a running VM, as a PMU plug '
          'event: the firmware reacts at once and plugging in wakes it from standby. adapter '
          'idles on the Charging screen; usb or battery leave it and allow standby.',

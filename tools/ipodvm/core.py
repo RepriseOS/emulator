@@ -1026,12 +1026,18 @@ def status(name):
             cpu = {key: qmp.execute('qom-get', {'path': '/machine', 'property': prop})
                    for key, prop in (('mips', 'cpu-mips'), ('hz', 'cpu-hz'),
                                      ('late_ms', 'cpu-late-ms'))}
+        video = None
+        if 'video-status' in {p['name'] for p in qmp.execute('qom-list', {'path': '/machine'})}:
+            text = qmp.execute('qom-get', {'path': '/machine', 'property': 'video-status'})
+            video = {key: value if key == 'codec' else int(value)
+                     for key, value in (item.split('=', 1) for item in text.split())}
     return {'name': name, 'state': state, 'asleep': asleep(regs), 'pid': vm_pid(run),
             'pc': f'{regs["pc"]:#010x}', 'lr': f'{regs["lr"]:#010x}',
             'title': record.get('title', ''), 'firmware': record['firmware'],
             'profile': record.get('profile'), 'power': record.get('power', 'adapter'),
             'persist': record.get('persist', False), 'speed': record.get('speed', 1),
             'hold': record.get('hold', False), 'drive': record.get('drive'), 'cpu': cpu,
+            'video': video,
             'audio': str(run / 'audio.wav') if record.get('record_audio') else None,
             'battery': record.get('battery', DEFAULT_BATTERY), 'run': str(run)}
 

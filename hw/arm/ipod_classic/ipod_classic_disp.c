@@ -420,14 +420,15 @@ static bool disp_draw_video(IPodClassicDispState *s, uint16_t *fb,
     uint8_t *yrow = s->rowbuf;
     uint8_t *cbrow = s->rowbuf + sizeof(s->rowbuf) / 2;
     uint8_t *crrow = cbrow + sizeof(s->rowbuf) / 4;
+    uint32_t yodd = r[S5L8702_DISP_VIDEO_Y_ODD >> 2];
+    bool pairs = r[S5L8702_DISP_VIDEO_MODE >> 2] == 0;
     bool drew = false;
 
     if (!(r[S5L8702_DISP_CONTROL >> 2] & S5L8702_DISP_VIDEO_EN_BIT) ||
         ysrc == 0 || sw <= 0 || sh <= 0 || w <= 0 || h <= 0) {
         return false;
     }
-    if (r[S5L8702_DISP_VIDEO_MODE >> 2] != S5L8702_DISP_VIDEO_MODE_YUV420) {
-        /* Formats 9 and 10 use the same registers but have never been seen. */
+    if (r[S5L8702_DISP_VIDEO_MODE >> 2] & ~S5L8702_DISP_VIDEO_MODE_YUV420) {
         qemu_log_mask(LOG_UNIMP, "s5l8702.disp: video window mode 0x%x is not "
                       "decoded; skipped\n", r[S5L8702_DISP_VIDEO_MODE >> 2]);
         return false;
@@ -446,15 +447,34 @@ static bool disp_draw_video(IPodClassicDispState *s, uint16_t *fb,
         if (py >= (int)height || sy >= sy0 + sh) {
             break;
         }
-        address_space_read(&address_space_memory,
-                           ysrc + (hwaddr)sy * ystride + sx0,
-                           MEMTXATTRS_UNSPECIFIED, yrow, sw);
-        address_space_read(&address_space_memory,
-                           cbsrc + (hwaddr)(sy / 2) * cstride + sx0 / 2,
-                           MEMTXATTRS_UNSPECIFIED, cbrow, (sw + 1) / 2);
-        address_space_read(&address_space_memory,
-                           crsrc + (hwaddr)(sy / 2) * cstride + sx0 / 2,
-                           MEMTXATTRS_UNSPECIFIED, crrow, (sw + 1) / 2);
+        if (pairs) {
+            int cy = sy / 2;
+
+            address_space_read(&address_space_memory,
+                               (sy & 1 ? yodd : ysrc) +
+                               (hwaddr)(sy / 2) * ystride + sx0,
+                               MEMTXATTRS_UNSPECIFIED, yrow, sw);
+            /* Into the two quarters, so the loop below is the same. */
+            address_space_read(&address_space_memory,
+                               (cy & 1 ? crsrc : cbsrc) +
+                               (hwaddr)(cy / 2) * cstride + (sx0 & ~1),
+                               MEMTXATTRS_UNSPECIFIED, s->pairbuf,
+                               (sw + 1) & ~1);
+            for (int i = 0; i < (sw + 1) / 2; i++) {
+                cbrow[i] = s->pairbuf[i * 2];
+                crrow[i] = s->pairbuf[i * 2 + 1];
+            }
+        } else {
+            address_space_read(&address_space_memory,
+                               ysrc + (hwaddr)sy * ystride + sx0,
+                               MEMTXATTRS_UNSPECIFIED, yrow, sw);
+            address_space_read(&address_space_memory,
+                               cbsrc + (hwaddr)(sy / 2) * cstride + sx0 / 2,
+                               MEMTXATTRS_UNSPECIFIED, cbrow, (sw + 1) / 2);
+            address_space_read(&address_space_memory,
+                               crsrc + (hwaddr)(sy / 2) * cstride + sx0 / 2,
+                               MEMTXATTRS_UNSPECIFIED, crrow, (sw + 1) / 2);
+        }
         for (int dx = 0; dx < w; dx++) {
             int px = x + dx;
             int sx = (int)(((uint64_t)dx * hstep) >> 12);

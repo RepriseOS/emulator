@@ -46,7 +46,8 @@ Third-party work included or built upon:
 
 Programs that the tools use and this repository does not contain:
 
-- FFmpeg (https://ffmpeg.org): decodes the music that a VM plays.
+- FFmpeg (https://ffmpeg.org): decodes the music and the videos that a VM
+  plays. It runs as a separate program. No code from it is included.
 - iopenpod (https://pypi.org/project/iopenpod/): writes the databases in
   tools/ipod-library. GPL-3.0-or-later.
 - libgpod: writes the database in tools/ipod_classic/mkmusic.sh.

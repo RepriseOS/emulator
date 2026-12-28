@@ -78,7 +78,7 @@ The mouse works on the iPod classic only.
 
 ## Limits
 
-- FFmpeg decodes the music on the computer. A VM does not test the iPod's own audio decoder.
+- FFmpeg decodes the music and videos on the computer. A VM does not test the iPod's own decoders.
 - Code runs at the speed of the computer. `ipodvm launch --cpu ipod` runs it at the speed of an iPod classic.
 - The boot ROM, NAND flash and AES engine of the iPod classic have no model. The machine starts the firmware directly.
 
@@ -100,6 +100,7 @@ Test audio, power use and timing on an iPod before a release.
 - [Micaela Angeli](https://github.com/mica-angeli/qemu-ipod-classic) added firmware 2.0.5, RepriseOS and music playback.
 - [Joel Heaps](https://github.com/joelheaps/qemu-ipod-classic) added the click wheel queue and mouse input.
 - [Martijn de Vos](https://github.com/devos50/qemu-ios) wrote QEMU-iOS, the iPod touch emulator this project grew from.
+- [FFmpeg](https://ffmpeg.org) decodes the music and videos that a VM plays.
 - [Rockbox](https://www.rockbox.org), [freemyipod](https://freemyipod.org) and iPodLinux documented the hardware.
 
 [NOTICE](NOTICE) lists all sources.

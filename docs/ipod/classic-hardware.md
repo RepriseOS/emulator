@@ -31,7 +31,10 @@ engine. Their registers come from Apple's firmware.
 | `0x38700000` | ATA controller | 29 | `ipod_classic_ata.c`, `ipod_classic_disk_timing.c` |
 | `0x38900000` | display pipe: layers, gamma, colour | | `ipod_classic_disp.c` |
 | `0x38E00000`, `0x38E01000` | interrupt controllers, PL192 | | `hw/intc/pl192.c` |
+| `0x38E02000` | edge interrupts of the video decoders | | `ipod_classic_vdec.c` |
 | `0x39100000`, `0x39200000`, `0x39300000` | TV out: scaler, mixer, encoder | 30 | `ipod_classic_tvout.c` |
+| `0x39600000` | MPEG-4 decoder | 45 | `ipod_classic_vdec.c`, `ipod_classic_hle_video.c` |
+| `0x39800000` | H.264 decoder | 35 | `ipod_classic_vdec.c`, `ipod_classic_hle_video.c` |
 | `0x39900000` | DMA controller 1, PL080 | 17 | `hw/dma/pl080.c` |
 | `0x39A00000` | external interrupts | 0 to 3, 31 to 33 | `ipod_classic_eic.c` |
 | `0x3C100000` | random numbers | | `ipod_classic.c` |
@@ -63,7 +66,6 @@ names come from Rockbox and the freemyipod wiki.
 | `0x38B00000` | SD and CE-ATA |
 | `0x38C00000` | AES |
 | `0x39000000`, `0x3F000000` | CalmADM2E audio DSP |
-| `0x39600000` | JPEG decoder |
 | `0x3C300000`, `0x3CE00000`, `0x3D200000` | SPI 0, 1 and 2 |
 | `0x3C800000` | watchdog |
 | `0x3C900000` | I2C 1 |
@@ -72,8 +74,8 @@ names come from Rockbox and the freemyipod wiki.
 | `0x3D100000` | chip ID |
 
 UART ports 1 to 3 and the rest of `0x38000000` to `0x3FFFFFFF` also read as
-zero. The interrupt edge settings at `0x38E02000` are the exception. They keep the
-values written and have no effect.
+zero. The JPEG decoder is part of the MPEG-4 block and has no model. It never
+reports a finished picture.
 
 Some placeholders in `ipod_classic.h` use the names Rockbox has for the older
 S5L8700 and S5L8701: `spi0`, `adc`, `rtc`, `fmc`, `int`, `usb-hc` and `usb-fc`. The
@@ -109,6 +111,28 @@ The model identifies the file from the disk reads of the firmware, in
 `ipod_classic_hle_audio.c`. `ipod_classic_hle_np.c` and
 `ipod_classic_np_overlay.c` are experiments for firmware 1.1.2.
 
+## Video
+
+The firmware reads a video from the disk and hands its frames to the decoder one
+at a time. The model looks for the data of the frame in the video files on the
+disk. `ffmpeg` decodes that file on the host, and the model writes the picture
+to the memory the firmware chose. Guest time stops while the model waits for
+`ffmpeg`.
+
+- The picture comes from the file. A wrong reference frame or slice setting in
+  the firmware does not show.
+- A frame that is in none of the files leaves the picture unchanged.
+- Songs and videos are looked for in the first 64 media files on the disk. A
+  file that has been looked through stays in the computer's memory.
+- H.264 and MPEG-4 Simple Profile work in `.m4v`, `.mp4` and `.mov` files.
+  Protected videos do not.
+- The registers were read from firmware 2.0.5 only.
+
+The firmware changes the picture on the screen after a pulse from the LCD panel.
+The model sends that pulse 60 times per second on GPIO `0x37`.
+
+TODO: JPEG decoding.
+
 ## TV out
 
 The scaler reads the picture of a video or a photo and stretches it over the TV.
@@ -139,7 +163,7 @@ TODO: interlacing, the fifth mixer window, and the encoder's filters.
   ipod` paces it.
 - `target/arm/tcg/cache_model.c` models the ARM926 caches and write buffer. It
   works with `-icount mips=N`.
-- The LCD and audio decoding take no guest CPU time.
+- The LCD, audio decoding and video decoding take no guest CPU time.
 - The disk answers at host speed unless a profile is set. See
   [Disk](options.md#disk).
 
@@ -151,6 +175,8 @@ TODO: interlacing, the fifth mixer window, and the encoder's filters.
 | USB `GHWCFG` registers | Rockbox's driver and the S5L8720; not read from an iPod classic |
 | `flash` disk profile | typical adapter figures |
 | screen refresh | 60 Hz; not measured |
+| time to decode a video frame | 1 ms; not measured |
+| colour order of MPEG-4 pictures | Cb before Cr; not measured |
 | TV picture | no filter in the scaler, windows always above the video; not compared with a TV |
 | hidden TV window | priority 0 hides a window, as in Samsung's later chips |
 | battery reading | raw value; Apple's scale is unknown |

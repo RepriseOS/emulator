@@ -184,6 +184,10 @@ def show(command, data, args):
         if data.get('cpu'):
             print(f'  cpu      {data["cpu"]["hz"] / 1e6:g} MHz, {data["cpu"]["mips"]} MIPS '
                   f'at 216 MHz, {data["cpu"]["late_ms"]} ms behind real time so far')
+        if data.get('video') and data['video']['codec'] != 'none':
+            video = data['video']
+            print(f'  video    {video["codec"]} {video["width"]}x{video["height"]}, '
+                  f'{video["frames"]} frames, {video["missed"]} without a picture')
     elif command == 'tv':
         note = ' (not accepted by the firmware: plug it in again)' if data['cable'] > data['accepted'] else ''
         print(f'{data["name"]}: TV cable {"in" if data["cable"] else "out"}{note}  '

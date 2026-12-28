@@ -290,7 +290,7 @@ edge (shown for about two seconds after scrolling).
 | `wait --until change\|stable\|asleep` | run the guest until the frame differs from the start, two polls match, or the firmware is in standby (at `--speed`, default 16 for `asleep`) |
 | `run [N] [--speed F]`, `pause` | resume (for N seconds, then pause) or pause |
 | `shot [FILE] [--tv]` | screenshot of the LCD or the TV (default: next file in `shots/`) |
-| `status` | run state, standby, PC/LR, title, firmware, profiler, power, speed, hold |
+| `status` | run state, standby, PC/LR, title, firmware, profiler, power, speed, hold, video frames decoded |
 | `power adapter\|usb\|battery` | change the external power the PMU reports while running |
 | `hold on\|off` | move the Hold switch while running (`on` = locked) |
 | `serial plug\|unplug\|status` | plug in or pull a dock serial accessory; `plug` takes the far end's `--rate`, `--format`, `--id` |

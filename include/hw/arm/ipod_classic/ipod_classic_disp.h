@@ -59,6 +59,10 @@
  *            +0x03c  Cb, surface plane 3
  *            +0x040  0 for format 8
  *            +0x044  Cr, surface plane 2
+ *          Mode 0 (formats 9 and 10) takes CbCr pairs and two fields, as the
+ *          MPEG-4 decoder's pictures are shown: strides twice the width, even
+ *          rows of Y and CbCr at +0x038 and +0x03c, odd rows at +0x040 and
+ *          +0x044. Which of the two formats swaps the pair is unverified.
  *            +0x04c  scale step, h << 16 | v, 4.12 fixed point (0x1000 = 1:1)
  *            +0x050  position on the panel, (x << 16 | y)
  *            +0x054  size on the panel,     (w << 16 | h)
@@ -223,6 +227,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicDispState, IPOD_CLASSIC_DISP)
 #define S5L8702_DISP_VIDEO_CROP1    0x034
 #define S5L8702_DISP_VIDEO_Y        0x038
 #define S5L8702_DISP_VIDEO_CB       0x03c
+#define S5L8702_DISP_VIDEO_Y_ODD    0x040
 #define S5L8702_DISP_VIDEO_CR       0x044
 #define S5L8702_DISP_VIDEO_STEP     0x04c
 #define S5L8702_DISP_VIDEO_POS      0x050
@@ -319,6 +324,7 @@ struct IPodClassicDispState {
 
     /* Scratch for one source row, biggest case: 320 pixels at 32 bpp. */
     uint8_t rowbuf[320 * 4];
+    uint8_t pairbuf[320 * 2];           /* one row of CbCr pairs */
 
     /*
      * The frame being composed, 320x240 RGB565. Layers land here on a cleared

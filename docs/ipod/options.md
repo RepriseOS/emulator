@@ -44,6 +44,7 @@ These are for reading:
 | `accessory-power` | the accessory supply and its voltage |
 | `serial-line` | the UART settings of the firmware and byte counters |
 | `tv-status` | the TV cable, signal and visible layers |
+| `video-status` | codec and size of the last video frame, frames decoded, and frames without a picture |
 | `cpu-hz` | the CPU clock the firmware has set |
 | `insns` | instructions executed, with `-icount` |
 | `cpu-late-ms` | time lost because the host was too slow, with `-icount align=on` |
@@ -90,7 +91,7 @@ screens. `ipodvm` sets them.
 | `SM1_IRQ=1` | the audio engine raises its interrupt when the firmware arms it; `2` raises it always |
 | `SM1_SYNC=1` | the engine completes one frame for each frame the firmware hands over |
 | `SM1_DECODE=1` | completed frames carry the decoded audio |
-| `HLE_AUDIO_DATAPATH=1` | decode the playing file with `ffmpeg` on the host |
+| `HLE_AUDIO_DATAPATH=1` | decode the playing song or video with `ffmpeg` on the host |
 | `HLE_AUDIO_DISK=<image>` | the disk image to read the file from, the same one as in `-drive` |
 | `AUDIOPACE=1` | drain the audio DMA at the sample rate |
 | `DISP_ALPHA=1` | combine the display layers with their transparency |
@@ -141,6 +142,7 @@ Traces go to stderr, where the firmware's own messages also appear.
 | `SM1TRACE=1`, `SM1HI=1` | audio engine registers, or writes above its first 4 KB |
 | `TIMERTRACE=1` | timer rates |
 | `TVTRACE=1` | TV out registers |
+| `VDECTRACE=1` | video decoder registers and the file and frame of each picture |
 | `WHEELTRACE=1`, `WHEELTRACE=2` | click wheel totals, or every event |
 | `HLE_AUDIO_TRACE=1`, `HLE_AUDIO_TRACE=2` | host decoding, with disk reads at 2 |
 

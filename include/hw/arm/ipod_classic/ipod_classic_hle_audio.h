@@ -145,4 +145,20 @@ const char *ipod_classic_hle_audio_track_title(void);
 const char *ipod_classic_hle_audio_track_artist(void);
 const char *ipod_classic_hle_audio_track_album(void);
 
+/*
+ * The bytes of media file `k` of the guest's disk if it is a video, read whole
+ * on first use and kept; *data is NULL for other files. False past the last
+ * file, before the disk scan is done, or when the data path is off. Call with
+ * the BQL held.
+ */
+bool ipod_classic_hle_audio_video_file(int k, const uint8_t **data,
+                                       size_t *size);
+
+/* MP4 parsing, shared with ipod_classic_hle_video.c. */
+bool ipod_classic_mp4_box(const uint8_t *d, size_t off, size_t end,
+                          const char *fourcc, size_t *start, size_t *stop);
+uint32_t ipod_classic_mp4_samples(const uint8_t *d, size_t size, size_t sa,
+                                  size_t sb, uint32_t **offsets,
+                                  uint32_t **sizes);
+
 #endif /* IPOD_CLASSIC_HLE_AUDIO_H */
