@@ -1,13 +1,14 @@
 # Dock accessories
 
-Remotes, displays, FM transmitters and TV cables speak iAP over the dock's
+Remotes, displays, speakers, FM transmitters and TV cables speak iAP over the dock's
 serial line. `tools/ipodvm/accessory.py` plays them. A car speaks it over USB, played
 by `tools/ipodvm/headunit.py`.
 [ipodvm](../../tools/ipodvm/README.md#docks-and-headphones) has the commands. The
 radio and the microphone are in [FM radio and microphones](radio-and-microphones.md).
 
 Addresses and behaviour are those of firmware 2.0.5, from its disassembly and from
-VMs. Most packets come from Rockbox.
+VMs. Most packets come from Rockbox. Those of lingoes 8 and 12 come from
+[RepriseOS/reversing](https://github.com/RepriseOS/reversing).
 
 ## Packets
 
@@ -21,7 +22,9 @@ length of 0 is followed by a two-byte length. Commands of lingo 4 have two bytes
 | 3 | display: what plays, volume, shuffle | `0x081f3768` |
 | 4 | Extended Interface: browse and play the library | `0x0819ea00` |
 | 5 | FM transmitter | `0x081f6fe0` (events) |
+| 8 | speakers with tone presets | `0x081d82c8` |
 | 10 | digital audio over USB | `0x081e7aec` |
+| 12 | files on the iPod, song tags | `0x0818ade0` |
 
 `0x0815af58` creates the lingoes of a model from the table at `0x083ea5e0`.
 
@@ -61,6 +64,33 @@ TV Out needs that mark. Any authenticated dock accessory sets it.
 
 The iPod then expects composite video. The cable names another signal with
 `00 2b 08 N 00`: 1 is composite, 2 is S-video and 3 is component.
+
+## Speakers: lingo 8
+
+The Speakers row of the main menu appears once the iPod has the names of all presets.
+
+| From the iPod | Meaning | Answer |
+|---|---|---|
+| `08 04` | number of presets | `08 05`: count |
+| `08 01` | current preset | `08 02`: index |
+| `08 06` | name of a preset: index | `08 07`: index, text, `00` |
+| `08 03` | choose a preset: index | `08 00`: status, `03` |
+
+Tone Control lists the names, and a choice sends `08 03`. Backlight is a setting of
+the iPod. The speakers hear nothing about it.
+
+## Song tags: lingo 12
+
+Numbers are big-endian. The radio starts a tag. The iPod has no button for it.
+
+| From the radio | Meaning | Answer |
+|---|---|---|
+| `0c 12 01` | new tag file | `0c 04`: handle |
+| `0c 07` | u32 offset, handle, up to 500 bytes | `0c 00`: status, `07`, handle |
+| `0c 08` | handle: the file is complete | `0c 00`: status, `08`, handle |
+
+The iPod stores `<number>.plist` as it came and signs it in `<number>.p7`. It does
+not read the text. The keys that the emulated radio writes are a guess.
 
 ## Which IDs may use which lingo
 

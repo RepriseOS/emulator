@@ -858,7 +858,8 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
     for item in accessory or ():
         if item not in ACCESSORIES:
             raise Failure(f'unknown accessory {item!r}; use {list(ACCESSORIES)}')
-    for place, items in (('dock connector', {'radio', 'dock-mic', 'dock', 'tv-cable'}),
+    for place, items in (('dock connector', {'radio', 'dock-mic', 'dock', 'tv-cable',
+                                             'speakers'}),
                          ('headphone jack', {'headset', 'no-headphones'})):
         chosen = sorted(items & set(accessory or ()))
         if len(chosen) > 1:
@@ -1438,7 +1439,7 @@ def dock_accessory(run):
         return 'a serial accessory'
     kind = _accessory_call(run, {'cmd': 'status'})['accessory']
     return {'radio': 'the radio', 'microphone': 'a dock microphone',
-            'tv': 'a TV cable'}.get(kind, 'a dock')
+            'tv': 'a TV cable', 'speakers': 'a speaker dock'}.get(kind, 'a dock')
 
 
 def stop_accessory(run):
@@ -1566,10 +1567,10 @@ def load_station_file(path):
         raise Failure(f'{path}: {error}')
 
 
-def radio_plug(name, stations=None, wait=30.0):
-    """Plug in Apple's Radio Remote."""
+def radio_plug(name, stations=None, wait=30.0, tagging=False):
+    """Plug in Apple's Radio Remote, or a radio that can also tag songs."""
     options = {} if stations is None else {'stations': load_station_file(stations)}
-    return accessory_plug(name, 'radio', wait, **options)
+    return accessory_plug(name, 'radio', wait, tagging=tagging, **options)
 
 
 HEADSET_BUTTONS = ('center', 'up', 'down')
@@ -1775,6 +1776,7 @@ ACCESSORIES = {'radio': lambda name: accessory_plug(name, 'radio', wait=0),
                'dock-mic': lambda name: mic_plug(name, 'dock', wait=0),
                'dock': lambda name: dock_plug(name, wait=0),
                'tv-cable': lambda name: tv_plug(name, wait=0),
+               'speakers': lambda name: accessory_plug(name, 'speakers', wait=0),
                'headset': lambda name: mic_plug(name, 'headset'),
                'no-headphones': lambda name: set_headphones(name, False)}
 

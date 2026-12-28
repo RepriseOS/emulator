@@ -168,10 +168,14 @@ TOOLS = [
          'menu gets a Radio row; the tuner receives made-up stations and plays noise '
          'between them. unplug takes it out. status returns frequency, station and power. '
          'stations replaces the stations. rds changes the RDS name or text of a station '
-         'while it plays. press is a button on the remote.',
+         'while it plays. press is a button on the remote. tag stores a file about the '
+         'playing song on the iPod.',
          {'name': NAME,
           'action': {'type': 'string',
-                     'enum': ['plug', 'unplug', 'status', 'stations', 'rds', 'press']},
+                     'enum': ['plug', 'unplug', 'status', 'stations', 'rds', 'press', 'tag']},
+          'tagging': {'type': 'boolean', 'description': 'plug: a radio that can tag songs'},
+          'title': {'type': 'string', 'description': 'tag: default the radio text'},
+          'artist': {'type': 'string', 'description': 'tag'},
           'stations': {'type': 'string', 'description': 'plug, stations: JSON file with a '
                        'list of {mhz, name, text, signal 0-255, stereo, sound}'},
           'mhz': {'type': 'number', 'description': 'rds: the station (default: tuned one)'},
@@ -210,6 +214,12 @@ TOOLS = [
           'action': {'type': 'string', 'enum': ['plug', 'unplug', 'status', *DOCK_ACTIONS]},
           'protocol': {'type': 'string', 'enum': list(core.CAR_PROTOCOLS)},
           **DOCK_OPTIONS}, ['action']),
+    tool('vm_speakers', 'Speaker dock with tone presets on a running VM. plug: the main menu gets a '
+         'Speakers row with Tone Control. status names the preset the iPod chose.',
+         {'name': NAME,
+          'action': {'type': 'string', 'enum': ['plug', 'unplug', 'status']},
+          'presets': {'type': 'array', 'items': {'type': 'string'},
+                      'description': 'plug: names of its presets'}}, ['action']),
     tool('vm_headphones', 'Plain headphones on a running VM. VMs start with them in. unplug '
          'leaves the jack empty, plug puts them back. A headset is vm_mic.',
          {'name': NAME,
@@ -397,7 +407,10 @@ def call(name, a):
     if name == 'vm_radio':
         action = a['action']
         if action == 'plug':
-            return core.radio_plug(vm, a.get('stations'))
+            return core.radio_plug(vm, a.get('stations'), tagging=a.get('tagging', False))
+        if action == 'tag':
+            return core.accessory_request(vm, 'radio', cmd='tag', title=a.get('title'),
+                                          artist=a.get('artist'))
         if action == 'unplug':
             return core.accessory_unplug(vm, 'radio')
         if action == 'stations':
@@ -438,6 +451,12 @@ def call(name, a):
         if action == 'play':
             action, request['play'] = 'browse', a['index']
         return core.accessory_request(vm, kind, cmd=action, **request)
+    if name == 'vm_speakers':
+        if a['action'] == 'plug':
+            return core.accessory_plug(vm, 'speakers', presets=a.get('presets'))
+        if a['action'] == 'unplug':
+            return core.accessory_unplug(vm, 'speakers')
+        return core.accessory_request(vm, 'speakers')
     if name == 'vm_headphones':
         if a['action'] == 'status':
             return core.headphones_status(vm)

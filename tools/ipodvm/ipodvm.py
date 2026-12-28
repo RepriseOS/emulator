@@ -146,6 +146,19 @@ def show_radio(data):
     if station:
         print(f'  station  {station["name"]}  {station["text"]}  [{station["sound"]}]')
     print(f'  stations {", ".join(f"{mhz:g}" for mhz in data["stations"]) or "none"}')
+    if data.get('tags') is not None:
+        print(f'  tags     {data["tags"]}' +
+              (f', last {data["tagged"]}' if data.get('tagged') else ''))
+
+
+def show_speakers(data):
+    if not data.get('accessory'):
+        print(f'{data["name"]}: no speakers')
+        return
+    print(f'{data["name"]}: speakers in, {data["state"]}')
+    if data.get('error'):
+        print(f'  error    {data["error"]}')
+    print(f'  preset   {data["preset"]}\n  presets  {", ".join(data["presets"]) or "none"}')
 
 
 def show_dock(data):
@@ -277,6 +290,8 @@ def show(command, data, args):
             print(f'  layers   {", ".join(data["layers"]) or "none"}')
     elif command == 'radio':
         show_radio(data)
+    elif command == 'speakers':
+        show_speakers(data)
     elif command in ('dock', 'car'):
         show_dock(data)
     elif command == 'headphones':
@@ -573,7 +588,8 @@ def main():
     radio = p.add_subparsers(dest='radio_command', required=True)
     q = radio.add_parser('plug', help='radio in; returns once the iPod has accepted it')
     q.add_argument('--stations', metavar='FILE', help='JSON list of stations (see README.md)')
-    q.set_defaults(func=lambda a: core.radio_plug(a.name, a.stations))
+    q.add_argument('--tagging', action='store_true', help='a radio that can also tag songs')
+    q.set_defaults(func=lambda a: core.radio_plug(a.name, a.stations, tagging=a.tagging))
     radio.add_parser('unplug', help='radio out').set_defaults(
         func=lambda a: core.accessory_unplug(a.name, 'radio'))
     radio.add_parser('status', help='frequency, station and power').set_defaults(
@@ -592,6 +608,11 @@ def main():
     q.add_argument('button', choices=['play', 'up', 'down', 'next', 'prev'])
     q.set_defaults(func=lambda a: core.accessory_request(
         a.name, 'radio', cmd='press', button=a.button))
+    q = radio.add_parser('tag', help='tag the song that plays, with a radio from --tagging')
+    q.add_argument('--title', help='default: the radio text')
+    q.add_argument('--artist')
+    q.set_defaults(func=lambda a: core.accessory_request(
+        a.name, 'radio', cmd='tag', title=a.title, artist=a.artist))
     text = 'plug in a dock microphone or a headset with a remote'
     p = sub.add_parser('mic', help=text, description=text)
     mic = p.add_subparsers(dest='mic_command', required=True)
@@ -662,6 +683,21 @@ def main():
     q.set_defaults(func=lambda a: core.car_plug(a.name, a.protocol))
     car.add_parser('unplug', help='car out').set_defaults(func=lambda a: core.car_unplug(a.name))
     add_dock_commands(car, 'car')
+    text = 'plug in a speaker dock with tone presets'
+    p = sub.add_parser('speakers', help=text, description=text)
+    speakers = p.add_subparsers(dest='speakers_command', required=True)
+    q = speakers.add_parser('plug', help='speakers in; the main menu gets a Speakers row')
+    q.add_argument('--preset', dest='presets', action='append', metavar='NAME',
+                   help='a tone preset of its own, repeatable')
+    q.set_defaults(func=lambda a: core.accessory_plug(a.name, 'speakers', presets=a.presets))
+    speakers.add_parser('unplug', help='speakers out').set_defaults(
+        func=lambda a: core.accessory_unplug(a.name, 'speakers'))
+    speakers.add_parser('status', help='the preset the iPod chose').set_defaults(
+        func=lambda a: core.accessory_request(a.name, 'speakers'))
+    for q in speakers.choices.values():
+        q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
+        q.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
+                       help='print results as JSON')
     text = 'plug in or pull plain headphones'
     p = sub.add_parser('headphones', help=text, description=text)
     jack = p.add_subparsers(dest='headphones_command', required=True)
