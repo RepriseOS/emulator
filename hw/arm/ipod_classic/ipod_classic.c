@@ -268,8 +268,6 @@ static void ipod_classic_memory_setup(MachineState *machine,
         }
     }
 
-    allocate_ram(sysmem, "edgeic", EDGEIC_MEM_BASE, EDGEIC_MEM_SIZE);
-
     nms->reset_pc = SDRAM_MEM_BASE;
 
     /*
@@ -587,6 +585,17 @@ static void ipod_classic_set_tv_cable(Object *obj, bool value, Error **errp)
         return;
     }
     nms->tvout->cable = value;
+}
+
+static char *ipod_classic_get_video_status(Object *obj, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    if (!nms->vdec) {
+        error_setg(errp, "video-status: the video decoder does not exist yet");
+        return NULL;
+    }
+    return ipod_classic_vdec_status(nms->vdec);
 }
 
 static char *ipod_classic_get_accessory_power(Object *obj, Error **errp)
@@ -912,6 +921,12 @@ static void ipod_classic_instance_init(Object *obj)
     object_property_set_description(obj, "tv-status",
         "The cable, and TV out as the guest programmed it: running, standard, output, scan, "
         "fields sent and the layers shown. Read-only.");
+
+    object_property_add_str(obj, "video-status", ipod_classic_get_video_status,
+                            NULL);
+    object_property_set_description(obj, "video-status",
+        "The video decoder since the last reset: codec and size of the last "
+        "picture, pictures written, and frames that got none. Read-only.");
 
     object_property_add(obj, "serial-rate", "uint32",
                         ipod_classic_get_serial_rate,
@@ -1669,6 +1684,18 @@ static void ipod_classic_machine_init(MachineState *machine)
     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
                        s5l8702_get_irq(nms, S5L8702_UART0_IRQ));
     nms->uart0 = IPOD_CLASSIC_UART(dev);
+
+    /* Video decoders, and the edge interrupt block their interrupts use. */
+    dev = qdev_new(TYPE_IPOD_CLASSIC_VDEC);
+    nms->vdec = IPOD_CLASSIC_VDEC(dev);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, H264_MEM_BASE);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 1, MPEG4_MEM_BASE);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 2, EDGEIC_MEM_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
+                       s5l8702_get_irq(nms, S5L8702_H264_IRQ));
+    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 1,
+                       s5l8702_get_irq(nms, S5L8702_MPEG4_IRQ));
 
     for (size_t i = 0; i < ARRAY_SIZE(ipod_classic_unimplemented); i++) {
         create_unimplemented_device(ipod_classic_unimplemented[i].name,

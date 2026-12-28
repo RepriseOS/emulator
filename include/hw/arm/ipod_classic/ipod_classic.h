@@ -34,6 +34,7 @@
 #include "hw/arm/ipod_classic/ipod_classic_sm1.h"
 #include "hw/arm/ipod_classic/ipod_classic_uart.h"
 #include "hw/arm/ipod_classic/ipod_classic_tvout.h"
+#include "hw/arm/ipod_classic/ipod_classic_vdec.h"
 
 #define TYPE_IPOD_CLASSIC "iPod-Classic"
 
@@ -98,18 +99,15 @@
 #define AES_MEM_BASE      0x38C00000   /* AES_BASE */
 #define VIC0_MEM_BASE     0x38E00000   /* VIC_BASE */
 #define VIC1_MEM_BASE     0x38E01000
-/*
- * Sits right behind the two VICs. The iPod Touch machines call it "edgeic"
- * and back it with plain RAM rather than modelling it; Rockbox's bootloader
- * writes to +0x08 early on, so we need at least that much.
- */
+/* Edge interrupts, right behind the two VICs; see ipod_classic_vdec.h. */
 #define EDGEIC_MEM_BASE   0x38E02000
-#define EDGEIC_MEM_SIZE   0x1000
 #define ADM_SFR_MEM_BASE  0x39000000   /* ADM_SFR_BASE, CalmADM2E audio DSP */
 #define TV_SCALER_MEM_BASE  0x39100000 /* TV out, see ipod_classic_tvout.h */
 #define TV_MIXER_MEM_BASE   0x39200000 /* LCDBASE in s5l87xx.h */
 #define TV_ENCODER_MEM_BASE 0x39300000
 #define FMC_MEM_BASE      0x39400000   /* FMC_BASE, NAND controller */
+#define MPEG4_MEM_BASE    0x39600000   /* see ipod_classic_vdec.h */
+#define H264_MEM_BASE     0x39800000
 #define DMAC1_MEM_BASE    0x39900000   /* DMA1_BASE, PL080 */
 #define EIC_MEM_BASE      0x39A00000   /* EIC_BASE / SYSALV_BASE */
 #define INT_MEM_BASE      0x39C00000   /* INT_BASE, legacy interrupt ctrl */
@@ -160,11 +158,13 @@
 #define S5L8702_UART4_IRQ    28
 #define S5L8702_ATA_IRQ      29
 #define S5L8702_TVOUT_IRQ    30   /* 0x0815ffd0 in the 2.0.5 osos */
+#define S5L8702_H264_IRQ     35   /* 0x0804b36c in the 2.0.5 osos */
 #define S5L8702_SECBOOT_IRQ  36
 #define S5L8702_AES_IRQ      39
 #define S5L8702_SHA_IRQ      40
 #define S5L8702_NANDECC_IRQ  43
 #define S5L8702_MMC_IRQ      44
+#define S5L8702_MPEG4_IRQ    45   /* 0x08051958 in the 2.0.5 osos */
 
 /*
  * The parameter block the bootrom leaves behind, in the last 256 bytes of
@@ -252,6 +252,7 @@ typedef struct {
     IPodClassicI2SState *i2s;
     IPodClassicUARTState *uart0;
     IPodClassicTVOutState *tvout;
+    IPodClassicVDecState *vdec;
     DeviceState *usb_otg;
     DeviceState *usb_phy;
     Clock *sysclk;

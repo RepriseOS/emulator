@@ -60,5 +60,6 @@ output.
 ## What a VM cannot show
 
 A file is decoded on the host with `ffmpeg`, so playback in a VM does not test
-the iPod's audio decoder. Check audio quality, timing, memory limits and power
-use on an iPod.
+the iPod's audio and video decoders. A video that skips frames on an iPod can
+play smoothly in a VM. Check audio quality, timing, memory limits and power use
+on an iPod.

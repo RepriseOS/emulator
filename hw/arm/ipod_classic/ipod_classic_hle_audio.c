@@ -69,6 +69,8 @@
 #include "qemu/thread.h"
 #include "qemu/atomic.h"
 #include "qemu/timer.h"
+#include "sysemu/cpu-timers.h"
+#include "sysemu/runstate.h"
 #include "hw/core/cpu.h"
 #include "exec/cpu-common.h"
 #include "hw/dma/pl080.h"
@@ -171,6 +173,7 @@ typedef struct {
     bool        filled;             /* fill_dma staged a burst; commit pending  */
     uint32_t    fill_swidth;        /* source element width of the staged burst */
     bool        unique_song;        /* all audio files are the same song        */
+    int         first_song;     /* the first file that is not a video */
     bool        play_seen;          /* real-playback clock re-config seen        */
     bool        sustain;            /* HLE_AUDIO_SUSTAIN: suppress deadlock reset*/
 
@@ -363,12 +366,25 @@ static uint8_t *hle_read_dir(HLEFat *fs, uint32_t clus, size_t *out_len)
     return buf;
 }
 
-static bool hle_is_audio_ext(const uint8_t *e83)
+static bool hle_is_video_ext(const uint8_t *e83)
+{
+    return (memcmp(e83 + 8, "M4V", 3) == 0) || (memcmp(e83 + 8, "MP4", 3) == 0) ||
+           (memcmp(e83 + 8, "MOV", 3) == 0);
+}
+
+static bool hle_is_video(int k)
+{
+    return hle_is_video_ext((const uint8_t *)hle.tracks[k].name);
+}
+
+static bool hle_is_media_ext(const uint8_t *e83)
 {
     /* 8.3 extension is bytes 8..10, space-padded uppercase. M4B: audiobooks. */
     return (memcmp(e83 + 8, "MP3", 3) == 0) || (memcmp(e83 + 8, "M4A", 3) == 0) ||
            (memcmp(e83 + 8, "M4B", 3) == 0) || (memcmp(e83 + 8, "AAC", 3) == 0) ||
-           (memcmp(e83 + 8, "M4P", 3) == 0);
+           (memcmp(e83 + 8, "M4P", 3) == 0) ||
+           /* Videos: their sound, and ipod_classic_hle_video.c's frames. */
+           hle_is_video_ext(e83);
 }
 
 static void hle_walk_dir(HLEFat *fs, uint32_t clus, int depth)
@@ -400,7 +416,7 @@ static void hle_walk_dir(HLEFat *fs, uint32_t clus, int depth)
             if (fc >= 2) {
                 hle_walk_dir(fs, fc, depth + 1);   /* subdirectory */
             }
-        } else if (hle_is_audio_ext(e) && fc >= 2 && sz > 0) {
+        } else if (hle_is_media_ext(e) && fc >= 2 && sz > 0) {
             HLETrack *t = &hle.tracks[hle.ntracks];
             uint32_t nclus;
 
@@ -521,12 +537,24 @@ static void hle_scan_disk(void)
      * the guest read -- and it is provably the only song present, so it is still
      * the guest's real song.
      */
-    if (hle.ntracks == 1) {
+    int first = 0, songs = 0;
+
+    for (int k = hle.ntracks - 1; k >= 0; k--) {
+        if (!hle_is_video(k)) {
+            first = k;
+            songs++;
+        }
+    }
+    hle.first_song = first;
+    if (songs == 1) {
         hle.unique_song = true;
-    } else if (hle.ntracks > 1) {
+    } else if (songs > 1) {
         uint8_t *a = g_malloc(65536), *b = g_malloc(65536);
-        hle.unique_song = hle_track_read(fd, &hle.tracks[0], a, 65536, 0);
-        for (int k = 1; k < hle.ntracks && hle.unique_song; k++) {
+        hle.unique_song = hle_track_read(fd, &hle.tracks[first], a, 65536, 0);
+        for (int k = first + 1; k < hle.ntracks && hle.unique_song; k++) {
+            if (hle_is_video(k)) {
+                continue;
+            }
             if (!hle_track_read(fd, &hle.tracks[k], b, 65536, 0) ||
                 memcmp(a, b, 65536) != 0) {
                 hle.unique_song = false;
@@ -863,7 +891,7 @@ void ipod_classic_hle_audio_note_disk_read(uint64_t byte_off, uint32_t len)
     if (hle.unique_song && hle.chosen < 0 && hle.data_start &&
         byte_off >= hle.data_start && hle.i2s &&
         hle.i2s->tx_samples > HLE_BOOT_TX_SAMPLES) {
-        hle_pick_track(0, byte_off, "play (FAT access past boot)");
+        hle_pick_track(hle.first_song, byte_off, "play (FAT access past boot)");
     }
 }
 
@@ -939,7 +967,7 @@ void ipod_classic_hle_audio_notify_clock_reconfig(void)
             fprintf(stderr, "HLE_AUDIO: fallback -> decoding the disc's "
                     "single song (file0 '%s')\n", hle.tracks[0].name);
         }
-        hle_request_decode(0);
+        hle_request_decode(hle.first_song);
     }
 }
 
@@ -1196,6 +1224,7 @@ void ipod_classic_hle_audio_commit(uint32_t moved)
 typedef struct {
     uint8_t  *data;         /* the file's bytes, read once */
     uint32_t *frame_off;    /* where each audio frame starts */
+    uint32_t *frame_len;    /* MP4: its size; NULL otherwise */
     unsigned  nframes;
     unsigned  spf;          /* decoded samples per frame and channel: MPEG
                              * 1152 or 576; MP4 from its sample table, e.g.
@@ -1251,8 +1280,8 @@ static uint32_t hle_be32(const uint8_t *p)
 }
 
 /* The first child box of type `fourcc` in [off, end): its payload. */
-static bool hle_mp4_box(const uint8_t *d, size_t off, size_t end,
-                        const char *fourcc, size_t *start, size_t *stop)
+bool ipod_classic_mp4_box(const uint8_t *d, size_t off, size_t end,
+                          const char *fourcc, size_t *start, size_t *stop)
 {
     while (off + 8 <= end) {
         uint64_t sz = hle_be32(d + off);
@@ -1280,69 +1309,100 @@ static bool hle_mp4_box(const uint8_t *d, size_t off, size_t end,
     return false;
 }
 
+/*
+ * Where each sample of a track is, from its sample table (stbl, [sa, sb)) in
+ * a file of `size` bytes.
+ * Returns the number of samples, 0 if the table cannot be read. *sizes may be
+ * NULL. The offsets and sizes are not checked against the file.
+ */
+uint32_t ipod_classic_mp4_samples(const uint8_t *d, size_t size, size_t sa,
+                                  size_t sb, uint32_t **offsets,
+                                  uint32_t **sizes)
+{
+    size_t zs, ze, cs, ce, os, oe;
+    uint32_t fixed, nsamp, nstsc, nchunk, s = 0;
+    bool co64 = false;
+
+    if (!ipod_classic_mp4_box(d, sa, sb, "stsz", &zs, &ze) || ze - zs < 12 ||
+        !ipod_classic_mp4_box(d, sa, sb, "stsc", &cs, &ce) || ce - cs < 8) {
+        return 0;
+    }
+    if (!ipod_classic_mp4_box(d, sa, sb, "stco", &os, &oe)) {
+        if (!ipod_classic_mp4_box(d, sa, sb, "co64", &os, &oe)) {
+            return 0;
+        }
+        co64 = true;
+    }
+    if (oe - os < 8) {
+        return 0;
+    }
+    fixed = hle_be32(d + zs + 4);
+    nsamp = hle_be32(d + zs + 8);
+    nstsc = hle_be32(d + cs + 4);
+    nchunk = hle_be32(d + os + 4);
+    if ((fixed ? size / fixed : (ze - zs - 12) / 4) < nsamp ||
+        (ce - cs - 8) / 12 < nstsc ||
+        (oe - os - 8) / (co64 ? 8 : 4) < nchunk || !nsamp || !nstsc) {
+        return 0;
+    }
+
+    *offsets = g_new(uint32_t, nsamp);
+    if (sizes) {
+        *sizes = g_new(uint32_t, nsamp);
+    }
+    for (uint32_t c = 0, e = 0; c < nchunk && s < nsamp; c++) {
+        const uint8_t *o = d + os + 8 + (size_t)c * (co64 ? 8 : 4);
+        uint64_t pos = co64 ? (uint64_t)hle_be32(o) << 32 | hle_be32(o + 4)
+                            : hle_be32(o);
+        uint32_t per;
+
+        /* stsc entries are runs: (first chunk, frames per chunk, ...). */
+        while (e + 1 < nstsc &&
+               hle_be32(d + cs + 8 + (size_t)(e + 1) * 12) <= c + 1) {
+            e++;
+        }
+        per = hle_be32(d + cs + 8 + (size_t)e * 12 + 4);
+        for (uint32_t i = 0; i < per && s < nsamp; i++, s++) {
+            uint32_t len = fixed ? fixed
+                                 : hle_be32(d + zs + 12 + (size_t)s * 4);
+
+            (*offsets)[s] = (uint32_t)pos;
+            if (sizes) {
+                (*sizes)[s] = len;
+            }
+            pos += len;
+        }
+    }
+    return s;
+}
+
 static bool hle_mp4_index(HLEStream *st, size_t size)
 {
     const uint8_t *d = st->data;
     size_t ms, me, ts, te, ma, mb, a, b, sa, sb;
 
-    if (!hle_mp4_box(d, 0, size, "moov", &ms, &me)) {
+    if (!ipod_classic_mp4_box(d, 0, size, "moov", &ms, &me)) {
         return false;
     }
     /* Each track in turn, until one is AAC or ALAC audio. */
-    for (size_t at = ms; hle_mp4_box(d, at, me, "trak", &ts, &te); at = te) {
-        size_t zs, ze, cs, ce, os, oe, ds, de, hs, he, xs, xe;
-        uint32_t nsamp, fixed, nstsc, nchunk, scale, delta, s = 0;
-        bool co64 = false;
+    for (size_t at = ms; ipod_classic_mp4_box(d, at, me, "trak", &ts, &te); at = te) {
+        size_t ds, de, hs, he, xs, xe;
+        uint32_t scale, delta;
 
-        if (!hle_mp4_box(d, ts, te, "mdia", &ma, &mb) ||
-            !hle_mp4_box(d, ma, mb, "mdhd", &hs, &he) || he - hs < 24 ||
-            !hle_mp4_box(d, ma, mb, "minf", &a, &b) ||
-            !hle_mp4_box(d, a, b, "stbl", &sa, &sb) ||
-            !hle_mp4_box(d, sa, sb, "stsd", &ds, &de) || de - ds < 44 ||
+        if (!ipod_classic_mp4_box(d, ts, te, "mdia", &ma, &mb) ||
+            !ipod_classic_mp4_box(d, ma, mb, "mdhd", &hs, &he) || he - hs < 24 ||
+            !ipod_classic_mp4_box(d, ma, mb, "minf", &a, &b) ||
+            !ipod_classic_mp4_box(d, a, b, "stbl", &sa, &sb) ||
+            !ipod_classic_mp4_box(d, sa, sb, "stsd", &ds, &de) || de - ds < 44 ||
             (memcmp(d + ds + 12, "mp4a", 4) && memcmp(d + ds + 12, "alac", 4)) ||
-            !hle_mp4_box(d, sa, sb, "stts", &xs, &xe) || xe - xs < 16 ||
-            !hle_mp4_box(d, sa, sb, "stsz", &zs, &ze) || ze - zs < 12 ||
-            !hle_mp4_box(d, sa, sb, "stsc", &cs, &ce) || ce - cs < 8) {
+            !ipod_classic_mp4_box(d, sa, sb, "stts", &xs, &xe) || xe - xs < 16) {
             continue;
         }
-        if (!hle_mp4_box(d, sa, sb, "stco", &os, &oe)) {
-            if (!hle_mp4_box(d, sa, sb, "co64", &os, &oe)) {
-                continue;
-            }
-            co64 = true;
-        }
-        if (oe - os < 8) {
+        st->nframes = ipod_classic_mp4_samples(d, size, sa, sb, &st->frame_off,
+                                               &st->frame_len);
+        if (!st->nframes) {
             continue;
         }
-        fixed = hle_be32(d + zs + 4);
-        nsamp = hle_be32(d + zs + 8);
-        nstsc = hle_be32(d + cs + 4);
-        nchunk = hle_be32(d + os + 4);
-        if ((!fixed && (ze - zs - 12) / 4 < nsamp) ||
-            (ce - cs - 8) / 12 < nstsc ||
-            (oe - os - 8) / (co64 ? 8 : 4) < nchunk || !nsamp || !nstsc) {
-            continue;
-        }
-
-        st->frame_off = g_new(uint32_t, nsamp);
-        for (uint32_t c = 0, e = 0; c < nchunk && s < nsamp; c++) {
-            const uint8_t *o = d + os + 8 + (size_t)c * (co64 ? 8 : 4);
-            uint64_t pos = co64 ? (uint64_t)hle_be32(o) << 32 | hle_be32(o + 4)
-                                : hle_be32(o);
-            uint32_t per;
-
-            /* stsc entries are runs: (first chunk, frames per chunk, ...). */
-            while (e + 1 < nstsc &&
-                   hle_be32(d + cs + 8 + (size_t)(e + 1) * 12) <= c + 1) {
-                e++;
-            }
-            per = hle_be32(d + cs + 8 + (size_t)e * 12 + 4);
-            for (uint32_t i = 0; i < per && s < nsamp; i++, s++) {
-                st->frame_off[s] = (uint32_t)pos;
-                pos += fixed ? fixed : hle_be32(d + zs + 12 + (size_t)s * 4);
-            }
-        }
-        st->nframes = s;
         st->channels = d[ds + 32] << 8 | d[ds + 33];
         st->rate = hle_be32(d + ds + 40) >> 16;
         st->info_frame = false;
@@ -1353,8 +1413,11 @@ static bool hle_mp4_index(HLEStream *st, size_t size)
         scale = hle_be32(d + hs + (d[hs] == 1 ? 20 : 12));
         delta = hle_be32(d + xs + 12);
         st->spf = (scale && delta && hle_be32(d + xs + 4))
-                  ? (unsigned)((uint64_t)delta * st->rate / scale) : 1024;
-        return s > 0;
+                  ? (unsigned)((uint64_t)delta * st->rate / scale) : 0;
+        if (!st->spf) {     /* no duration, or no rate in the sample entry */
+            st->spf = 1024;
+        }
+        return true;
     }
     return false;
 }
@@ -1420,16 +1483,147 @@ static bool hle_stream_load(int k)
     return true;
 }
 
+bool ipod_classic_hle_audio_video_file(int k, const uint8_t **data,
+                                       size_t *size)
+{
+    if (!hle.enabled || !qatomic_read(&hle.scan_done) || k < 0 ||
+        k >= hle.ntracks) {
+        return false;
+    }
+    *data = NULL;
+    *size = 0;
+    if (hle_is_video(k) && hle_stream_load(k)) {
+        *data = hle_streams[k].data;
+        *size = hle.tracks[k].size;
+    }
+    return true;
+}
+
+static unsigned hle_frame_at(const HLEStream *st, size_t off)
+{
+    unsigned lo = 0, hi = st->nframes;
+
+    while (lo < hi) {
+        unsigned mid = (lo + hi) / 2;
+        if (st->frame_off[mid] < off) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+/*
+ * One of the next frames of an MP4 track, compared by its own length. An AAC
+ * frame of silence is a few bytes, too short to search for: what follows it in
+ * the guest's slot is not the next frame, so the search below would read every
+ * file on the disk and find nothing.
+ */
+static bool hle_stream_next(int k, const uint8_t *head, size_t len, size_t *off)
+{
+    HLEStream *st = &hle_streams[k];
+    unsigned at;
+
+    if (!st->data || !st->frame_len) {
+        return false;
+    }
+    at = hle_frame_at(st, st->last_hit);
+    for (unsigned f = at + 1; f < st->nframes && f <= at + 4; f++) {
+        size_t n = MIN(len, st->frame_len[f]);
+
+        if (n && st->frame_off[f] <= hle.tracks[k].size &&
+            n <= hle.tracks[k].size - st->frame_off[f] &&
+            !memcmp(st->data + st->frame_off[f], head, n)) {
+            *off = st->last_hit = st->frame_off[f];
+            return true;
+        }
+    }
+    return false;
+}
+
+/*
+ * A frame of a video's sound, looked up in the frame index: a search through
+ * all bytes of a film takes too long. Frames under 16 bytes say nothing about
+ * where they are.
+ */
+static bool hle_video_find(int k, const uint8_t *head, size_t len, size_t *off)
+{
+    HLEStream *st = &hle_streams[k];
+    size_t size = hle.tracks[k].size;
+    unsigned at = hle_frame_at(st, st->last_hit);
+
+    for (unsigned i = 0; st->frame_len && i < st->nframes; i++) {
+        unsigned f = (at + i) % st->nframes;
+        size_t n = MIN(len, st->frame_len[f]);
+
+        if (n >= 16 && st->frame_off[f] <= size &&
+            n <= size - st->frame_off[f] &&
+            !memcmp(st->data + st->frame_off[f], head, n)) {
+            *off = st->last_hit = st->frame_off[f];
+            return true;
+        }
+    }
+    return false;
+}
+
+/* A video holding this frame of sound, the current file first. */
+static bool hle_stream_find_video(const uint8_t *head, size_t len, int *k_out,
+                                  size_t *off_out)
+{
+    bool frozen = false, found = false;
+
+    for (int i = 0; i < hle.ntracks && !found; i++) {
+        int k = (MAX(hle.chosen, 0) + i) % hle.ntracks;
+
+        if (!hle_is_video(k)) {
+            continue;
+        }
+        /* Reading a film takes longer than the guest's driver waits. */
+        if (!hle_streams[k].data && !frozen && runstate_is_running()) {
+            cpu_disable_ticks();
+            frozen = true;
+        }
+        if (hle_stream_load(k) && hle_video_find(k, head, len, off_out)) {
+            *k_out = k;
+            found = true;
+        }
+    }
+    if (frozen) {
+        cpu_enable_ticks();
+    }
+    return found;
+}
+
 /* Which file, and where in it, a piece of stream comes from. */
 static bool hle_stream_find(const uint8_t *head, size_t len, int *k_out,
                             size_t *off_out)
 {
+    static unsigned misses;     /* in a row */
+
+    if (hle.chosen >= 0 && hle_stream_next(hle.chosen, head, len, off_out)) {
+        *k_out = hle.chosen;
+        misses = 0;
+        return true;
+    }
+    if (hle.chosen >= 0 && hle_is_video(hle.chosen) &&
+        hle_streams[hle.chosen].data &&
+        hle_video_find(hle.chosen, head, len, off_out)) {
+        *k_out = hle.chosen;
+        misses = 0;
+        return true;
+    }
+    /* Silence at the start of a film is in no file as far as can be told. Do
+     * not read them all for each of its frames. */
+    if (misses > 4 && misses++ % 8) {
+        return false;
+    }
     for (int i = 0; i < hle.ntracks; i++) {
         /* The current track first: it is the likeliest, and the cheapest. */
         int k = (hle.chosen >= 0) ? (hle.chosen + i) % hle.ntracks : i;
         uint8_t *hit;
 
-        if (!hle_stream_load(k)) {
+        if (hle_is_video(k) || !hle_stream_load(k)) {
             continue;
         }
         /* Playback moves forward a frame at a time, so look just past the
@@ -1452,9 +1646,15 @@ static bool hle_stream_find(const uint8_t *head, size_t len, int *k_out,
             *k_out = k;
             *off_out = hit - st->data;
             st->last_hit = *off_out;
+            misses = 0;
             return true;
         }
     }
+    if (hle_stream_find_video(head, len, k_out, off_out)) {
+        misses = 0;
+        return true;
+    }
+    misses += misses <= 4;
     return false;
 }
 
@@ -1463,21 +1663,25 @@ static bool hle_stream_find(const uint8_t *head, size_t len, int *k_out,
 static long hle_stream_frame(int k, size_t off)
 {
     HLEStream *st = &hle_streams[k];
-    unsigned lo = 0, hi = st->nframes;
+    unsigned lo = hle_frame_at(st, off);
 
-    while (lo < hi) {
-        unsigned mid = (lo + hi) / 2;
-        if (st->frame_off[mid] < off) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
     if (lo >= st->nframes || st->frame_off[lo] != off) {
         return -1;
     }
     return (long)lo - (st->info_frame ? 1 : 0);
 }
+
+/*
+ * The answer for the piece of stream the guest handed over last. The engine
+ * asks for that frame's PCM afterwards, possibly several times. A second
+ * search would step on to the next frame when consecutive frames are equal.
+ */
+static struct {
+    uint8_t head[64];
+    size_t  len;            /* 0: nothing noted yet */
+    size_t  off;
+    int     k;              /* -1: not on the disk */
+} hle_noted;
 
 /*
  * The guest handed its audio engine a piece of stream: follow it. A different
@@ -1498,6 +1702,14 @@ void ipod_classic_hle_audio_note_stream(const uint8_t *head, size_t len)
         return;
     }
     if (!hle_stream_find(head, len, &k, &off)) {
+        k = -1;
+        off = 0;
+    }
+    hle_noted.len = MIN(len, sizeof(hle_noted.head));
+    memcpy(hle_noted.head, head, hle_noted.len);
+    hle_noted.k = k;
+    hle_noted.off = off;
+    if (k < 0) {
         if (hle.trace) {
             fprintf(stderr, "HLE_AUDIO: stream NOT on disk: %02x %02x %02x %02x "
                     "%02x %02x %02x %02x\n", head[0], head[1], head[2],
@@ -1575,8 +1787,16 @@ int ipod_classic_hle_audio_frame_pcm(const uint8_t *head, size_t len,
     long frame;
     int k;
 
-    if (!hle.enabled || !hle_native || !qatomic_read(&hle.scan_done) ||
-        !hle_stream_find(head, len, &k, &off)) {
+    if (!hle.enabled || !hle_native || !qatomic_read(&hle.scan_done)) {
+        return -1;
+    }
+    if (len == hle_noted.len && !memcmp(head, hle_noted.head, len)) {
+        k = hle_noted.k;
+        off = hle_noted.off;
+        if (k < 0) {
+            return -1;
+        }
+    } else if (!hle_stream_find(head, len, &k, &off)) {
         return -1;
     }
     st = &hle_streams[k];
