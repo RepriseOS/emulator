@@ -97,6 +97,7 @@ static void ipod_classic_write_bootinfo(IPodClassicMachineState *nms)
         [S5L8702_SYSINFO_DRAM_BASE_OFF / 4]  = cpu_to_le32(SDRAM_MEM_BASE),
         [S5L8702_SYSINFO_IRAM_SIZE_OFF / 4]  =
             cpu_to_le32(IRAM0_MEM_SIZE + IRAM1_MEM_SIZE),
+        [S5L8702_SYSINFO_CODEC_OFF / 4]      = cpu_to_le32(S5L8702_CODEC_ID),
         [S5L8702_SYSINFO_LOADER_VER_OFF / 4] = cpu_to_le32(S5L8702_LOADER_VERSION),
     };
     uint32_t tag = cpu_to_le32(S5L8702_SYSINFO_MAGIC);

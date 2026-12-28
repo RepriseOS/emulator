@@ -214,9 +214,13 @@
  *          its base.
  *   +0xe8  IRAM size. Firmware 2.0.5 saves and restores this many bytes
  *          less 0x18000 on hibernation. A zero size underflows the copy.
+ *   +0x104 the codec. Firmware 2.0.5 picks its codec driver by this id
+ *          (0x0806dbd0): 0x4253 is the CS42L55 and what the Codc entry of a
+ *          classic's own SysCfg holds. Zero picks the first driver, 0x8970,
+ *          for a chip at I2C address 0x1a that this board does not have.
  *
  * Everything else stays zero on purpose. 0x08323aa4's callers also read +0x18,
- * +0x38, +0x3c, +0x48, +0x4c, +0x94 and +0x104; what those mean is
+ * +0x38, +0x3c, +0x48, +0x4c and +0x94; what those mean is
  * UNDETERMINED, and filling them from a plausible-looking guess would be
  * inventing with the appearance of rigour.
  */
@@ -224,10 +228,12 @@
 #define S5L8702_SYSINFO_DRAM_SIZE_OFF 0xe0
 #define S5L8702_SYSINFO_DRAM_BASE_OFF 0xe4
 #define S5L8702_SYSINFO_IRAM_SIZE_OFF 0xe8
+#define S5L8702_SYSINFO_CODEC_OFF     0x104
 #define S5L8702_SYSINFO_LOADER_VER_OFF 0x11c
 /* RepriseOS companion loader sysinfo for Apple 2.0.5 (firmware/apple.json). */
 #define S5L8702_HW_ID                 0x00130300
 #define S5L8702_LOADER_VERSION        0x01808003
+#define S5L8702_CODEC_ID              0x4253
 
 typedef struct {
     MachineClass parent;

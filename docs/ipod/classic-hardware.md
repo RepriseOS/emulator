@@ -95,6 +95,7 @@ block below that address:
 | `0x94` | region flags | 0 |
 | `0xe0`, `0xe4` | SDRAM size and address | 64 MB at `0x08000000` |
 | `0xe8` | internal RAM size | `0x40000` |
+| `0x104` | audio codec | `0x4253`, the CS42L55 |
 | `0x11c` | loader version | `0x01808003` |
 
 Firmware 2.0.x restarts into the updater when the hardware ID is below
