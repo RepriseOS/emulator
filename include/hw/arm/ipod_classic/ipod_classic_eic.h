@@ -43,9 +43,11 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicEICState, IPOD_CLASSIC_EIC)
 #define S5L8702_EIC_INTEN       0xC0
 #define S5L8702_EIC_INTTYPE     0xE0
 
-/* GPIO numbers of the pins Apple's firmware arms as wake sources. */
+/* GPIO numbers of the pins with a source; Apple's firmware arms the first two
+ * as wake sources. */
 #define S5L8702_EIC_GPIO_WAKE   0x04    /* driven by click-wheel key presses */
 #define S5L8702_EIC_GPIO_PMU    0x7b    /* PCF50635 INT, active low */
+#define S5L8702_EIC_GPIO_LCD    0x37    /* the panel's tearing-effect output */
 
 struct IPodClassicEICState {
     SysBusDevice parent_obj;

@@ -1540,6 +1540,9 @@ static void ipod_classic_machine_init(MachineState *machine)
     qdev_connect_gpio_out_named(DEVICE(nms->pmu), "irq", 0,
                                 ipod_classic_eic_pin(nms->eic,
                                                      S5L8702_EIC_GPIO_PMU));
+    qdev_connect_gpio_out_named(DEVICE(nms->lcd), "sync", 0,
+                                ipod_classic_eic_pin(nms->eic,
+                                                     S5L8702_EIC_GPIO_LCD));
 
     /*
      * The USB OTG core (VIC 19) and its PHY. VBUS reaches both from the PMU's

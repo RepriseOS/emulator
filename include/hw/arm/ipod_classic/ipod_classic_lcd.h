@@ -111,6 +111,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicLCDState, IPOD_CLASSIC_LCD)
 #define S5L8702_PANEL_WIDTH     320
 #define S5L8702_PANEL_HEIGHT    240
 
+#define S5L8702_PANEL_REFRESH_NS  16666667      /* 60 Hz */
+
 /* What the data port is carrying right now. */
 typedef enum {
     S5L8702_PANEL_IDLE = 0,     /* nothing asked for; writes are dropped */
@@ -139,6 +141,14 @@ struct IPodClassicLCDState {
      */
     QEMUTimer *irq_off;
     bool irq_pending;
+    /*
+     * The panel's tearing-effect output, a pulse per refresh on GPIO 0x37. The
+     * 2.0.5 osos starts frames from its interrupt (0x080cc2b4) and gives
+     * surfaces back that are no longer shown (0x081ced74); without it a video
+     * stops at its first frame. The refresh rate is a model choice.
+     */
+    qemu_irq sync;
+    QEMUTimer *sync_timer;
     uint32_t phtime;
     uint32_t rst_time;
     uint32_t drv_rst;
