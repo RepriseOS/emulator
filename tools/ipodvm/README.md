@@ -233,6 +233,72 @@ cable and a serial accessory cannot be in the dock together.
 `TVTRACE=1` logs the TV registers. [TV out](../../docs/ipod/classic-hardware.md#tv-out)
 describes the hardware and what the picture leaves out.
 
+## Radio and microphones
+
+These work with firmware 2.0.5 and RepriseOS.
+
+`radio plug` puts Apple's Radio Remote into the dock. The main menu gets a Radio
+row, and Settings a Radio Regions row. `radio unplug` takes it out.
+
+| Command | Does |
+| --- | --- |
+| `radio plug [--stations FILE]` | radio in; returns once the iPod has accepted it |
+| `radio status` | frequency, station and power |
+| `radio stations FILE` | replaces the stations while the radio is in |
+| `radio rds [--mhz N] [--station NAME] [--text TEXT]` | changes a station's name or text (default: the tuned station) |
+| `radio press play\|up\|down\|next\|prev` | presses a button on the remote |
+
+The stations are made up. Between them the radio plays noise. A stations file is a
+JSON list. Only `mhz` is required:
+
+```json
+[{"mhz": 98.5, "name": "BEAT FM", "text": "Pulse", "signal": 180,
+  "stereo": true, "sound": "tone,hz=880,db=-12,beat=2"}]
+```
+
+`signal` goes from 0 to 255. `sound` is `silence`, `noise[,db=N]`,
+`tone[,hz=N][,db=N][,beat=N][,noise=N]` or
+`wav[,db=N][,noise=N],path=/absolute/file.wav`. An empty list is a radio without
+reception.
+
+`mic plug --dock` is a microphone in the dock. `mic plug --headset` is a headset
+with a microphone and a remote in the headphone jack. Both bring up Voice Memos.
+
+| Command | Does |
+| --- | --- |
+| `mic plug --dock\|--headset [SOUND]` | microphone in |
+| `mic sound [--dock\|--headset] SOUND` | changes what it hears while it is in |
+| `mic press center\|up\|down [--count N] [--hold S]` | presses the headset's remote; `--count 2` is a double click |
+| `mic unplug [--dock\|--headset]`, `mic status` | takes it out; shows what is in |
+
+With a microphone in the dock and a headset, `mic sound` and `mic unplug` need
+`--dock` or `--headset`.
+
+SOUND is `--tone HZ`, `--wav FILE`, `--silence` or `--live`, with `--level DB`,
+`--beat HZ` and `--noise DB`. Without one the microphone hears a 1 kHz tone.
+`--beat` swells the tone that many times per second.
+
+`--live` uses the Mac's microphone. It needs a VM with a window, and macOS asks for
+permission the first time. It stops with `mic unplug` or another sound, and no
+other command turns it on.
+
+`launch --accessory radio|dock-mic|headset` plugs one in before the iPod starts.
+The dock holds one accessory at a time: the radio, a microphone, a TV cable or a
+serial accessory. A headset goes with any of them. `--record-audio` also writes
+`headphones.wav`, which holds the radio. `audio.wav` does not.
+
+Launch with `--drive hdd` to play a memo after recording it. With the default disk
+speed a fault in firmware 2.0.5 leaves playback at 0:00 after a recording. A new
+launch clears it.
+
+Apple's signature check is skipped. While the iPod authenticates a dock accessory,
+the check answers "accepted". The original code is back right after. If RepriseOS
+replaces that check itself, it is left alone; `status --json` then shows
+`"signature": "firmware"`. The check itself is not tested. The accessory runs as a
+small daemon per VM (`accessory.py`), and `accessory.log` in the run directory
+lists its packets. The packets and the hardware are in
+[FM radio and microphones](../../docs/ipod/radio-and-microphones.md).
+
 ## Reading the screen
 
 `screen` returns the title, the visible rows (label, value such as `Off`,
@@ -294,6 +360,7 @@ edge (shown for about two seconds after scrolling).
 | `power adapter\|usb\|battery` | change the external power the PMU reports while running |
 | `hold on\|off` | move the Hold switch while running (`on` = locked) |
 | `serial plug\|unplug\|status` | plug in or pull a dock serial accessory; `plug` takes the far end's `--rate`, `--format`, `--id` |
+| `radio …`, `mic …` | plug in and drive the FM radio, a dock microphone or a headset; see [Radio and microphones](#radio-and-microphones) |
 | `tv plug\|unplug\|status` | connect or pull a TV cable; `plug` takes `--type composite\|s-video\|component` |
 | `speed N` | run guest time N times faster (1–64) while running |
 | `hmp LINE…` | raw HMP command, e.g. `hmp info registers` |
@@ -387,7 +454,7 @@ claude mcp add ipodvm -- python3 /path/to/emulator/tools/ipodvm/mcp_server.py
 
 Tools: `disk_prepare`, `vm_launch` (`repo` names the firmware repository;
 relative paths resolve against it),
-`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_tv`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
+`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_tv`, `vm_radio`, `vm_mic`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
 `press`, `select`, `menu`, `screenshot`, `wait`, `profile_keys`,
 `profile_dump`, `profile_control`, `hmp`, and the debugging tools `mem_read`,
 `mem_write`, `debug_break`, `debug_step` and `reg_write`. Results are JSON text; pass

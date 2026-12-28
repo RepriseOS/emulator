@@ -37,6 +37,15 @@ def tool(name, description, properties=None, required=()):
                             'required': list(required)}}
 
 
+MIC_SOUND = {'wav': {'type': 'string', 'description': 'WAV file to hear, repeated'},
+             'tone': {'type': 'number', 'description': 'test tone in Hz'},
+             'silence': {'type': 'boolean'},
+             'live': {'type': 'boolean', 'description': 'the Mac\'s microphone; only when the '
+                      'user asks for it; needs a VM with a window'},
+             'level': {'type': 'number', 'description': 'dB'},
+             'beat': {'type': 'number', 'description': 'swell the tone N times per second'},
+             'noise': {'type': 'number', 'description': 'noise added at this level, dB'}}
+
 TOOLS = [
     tool('vm_launch',
          'Boot a RepriseOS CFW image with the complete feature-test configuration and '
@@ -58,7 +67,11 @@ TOOLS = [
           'persist': {'type': 'boolean', 'description': 'write guest disk changes to the '
                       'run\'s disk clone (no -snapshot); the result reports its path'},
           'record_audio': {'type': 'boolean', 'description': 'record the guest\'s audio to '
-                           'the run\'s audio.wav; the result reports its path'},
+                           'the run\'s audio.wav and the headphones, radio included, to '
+                           'headphones.wav; the result reports its path'},
+          'accessory': {'type': 'array', 'items': {'type': 'string',
+                                                   'enum': list(core.ACCESSORIES)},
+                        'description': 'plug in before the iPod starts'},
           'battery': {'type': 'integer', 'minimum': 0, 'maximum': 1023,
                       'description': 'raw battery reading (default 844); see vm_battery'},
           'drive': {'type': 'string', 'enum': ['hdd', 'flash'],
@@ -133,6 +146,35 @@ TOOLS = [
           'format': {'type': 'string', 'description': 'far end\'s frame format, e.g. 8N1'},
           'id': {'type': 'integer', 'minimum': 0,
                  'description': 'identify resistor in ohms'}},
+         ['action']),
+    tool('vm_radio', 'Apple\'s Radio Remote on a running VM (firmware 2.0.5). plug: the main '
+         'menu gets a Radio row; the tuner receives made-up stations and plays noise '
+         'between them. unplug takes it out. status returns frequency, station and power. '
+         'stations replaces the stations. rds changes the RDS name or text of a station '
+         'while it plays. press is a button on the remote.',
+         {'name': NAME,
+          'action': {'type': 'string',
+                     'enum': ['plug', 'unplug', 'status', 'stations', 'rds', 'press']},
+          'stations': {'type': 'string', 'description': 'plug, stations: JSON file with a '
+                       'list of {mhz, name, text, signal 0-255, stereo, sound}'},
+          'mhz': {'type': 'number', 'description': 'rds: the station (default: tuned one)'},
+          'station': {'type': 'string', 'description': 'rds: new name, 8 characters'},
+          'text': {'type': 'string', 'description': 'rds: new radio text, 64 characters'},
+          'button': {'type': 'string', 'enum': ['play', 'up', 'down', 'next', 'prev']}},
+         ['action']),
+    tool('vm_mic', 'Microphone on a running VM (firmware 2.0.5): in the dock, or a headset '
+         'with a remote. plug: the main menu gets a Voice Memos row. It hears a test tone '
+         'unless wav, tone, silence or live is given. sound changes that while it is in. '
+         'press is a button on the headset\'s remote. Launch with drive hdd to play a memo '
+         'after recording it.',
+         {'name': NAME,
+          'action': {'type': 'string', 'enum': ['plug', 'unplug', 'status', 'sound', 'press']},
+          'where': {'type': 'string', 'enum': ['dock', 'headset'],
+                    'description': 'needed for plug'},
+          **MIC_SOUND,
+          'button': {'type': 'string', 'enum': list(core.HEADSET_BUTTONS)},
+          'count': {'type': 'integer', 'minimum': 1, 'description': 'press: 2 = double click'},
+          'hold': {'type': 'number', 'description': 'press: seconds held, default 0.1'}},
          ['action']),
     tool('vm_tv', 'TV cable on the dock connector of a running VM (firmware 2.0.5). plug: the '
          'firmware takes a TV cable as connected; TV out starts with a video or slideshow '
@@ -279,7 +321,8 @@ def call(name, a):
                            battery=a.get('battery'),
                            record_audio=a.get('record_audio', False),
                            sysinfo=path('sysinfo'), drive=a.get('drive'),
-                           cpu=a.get('cpu'), cpu_mips=a.get('cpu_mips'))
+                           cpu=a.get('cpu'), cpu_mips=a.get('cpu_mips'),
+                           accessory=a.get('accessory'))
     if name == 'disk_prepare':
         return core.prepare_disk(a['base'], a['out'], a.get('themes'),
                                  not a.get('keep_themes', False))
@@ -309,6 +352,34 @@ def call(name, a):
         if action == 'unplug':
             return core.serial_unplug(vm)
         return core.serial_status(vm, a.get('rate'), a.get('format'), a.get('id'))
+    if name == 'vm_radio':
+        action = a['action']
+        if action == 'plug':
+            return core.radio_plug(vm, a.get('stations'))
+        if action == 'unplug':
+            return core.accessory_unplug(vm, 'radio')
+        if action == 'stations':
+            return core.accessory_request(vm, 'radio', cmd='stations',
+                                          stations=core.load_station_file(a['stations']))
+        if action == 'rds':
+            return core.accessory_request(vm, 'radio', cmd='rds', mhz=a.get('mhz'),
+                                          station=a.get('station'), text=a.get('text'))
+        if action == 'press':
+            return core.accessory_request(vm, 'radio', cmd='press', button=a['button'])
+        return core.accessory_request(vm, 'radio')
+    if name == 'vm_mic':
+        action = a['action']
+        spec = core.sound_spec(*(a.get(key) for key in MIC_SOUND))
+        if action == 'plug':
+            return core.mic_plug(vm, a['where'], spec)
+        if action == 'unplug':
+            return core.mic_unplug(vm, a.get('where'))
+        if action == 'sound':
+            return core.mic_sound(vm, spec, a.get('where'))
+        if action == 'press':
+            return core.mic_press(vm, a['button'], a.get('count', 1),
+                                  a.get('hold', core.HEADSET_CLICK))
+        return core.mic_status(vm)
     if name == 'vm_tv':
         if a['action'] == 'plug':
             return core.tv_plug(vm, a.get('type', 'composite'))

@@ -133,6 +133,40 @@ def show_debug(data):
     print(f'shot    {data["shot"]}')
 
 
+def show_radio(data):
+    if not data.get('accessory'):
+        print(f'{data["name"]}: radio out')
+        return
+    print(f'{data["name"]}: radio in, {data["state"]}')
+    if data.get('error'):
+        print(f'  error    {data["error"]}')
+    station = data['station']
+    print(f'  tuner    {"on" if data["power"] else "off"}, {data["mhz"]:g} MHz, '
+          f'signal {data["signal"]}')
+    if station:
+        print(f'  station  {station["name"]}  {station["text"]}  [{station["sound"]}]')
+    print(f'  stations {", ".join(f"{mhz:g}" for mhz in data["stations"]) or "none"}')
+
+
+def show_mic(data):
+    if 'button' in data:
+        print(f'{data["name"]}: {data["button"]} pressed'
+              + (f' {data["count"]} times' if data['count'] > 1 else ''))
+        return
+    dock, headset = data['dock'], data['headset']
+    if not dock and not headset:
+        print(f'{data["name"]}: no microphone')
+    if dock:
+        print(f'{data["name"]}: dock microphone in, {dock["state"]}, {dock["mode"]}  '
+              f'[{dock["sound"]}]')
+        if dock.get('error'):
+            print(f'  error    {dock["error"]}')
+    if headset:
+        print(f'{data["name"]}: headset in  [{headset["sound"]}]')
+    if any(part and part['sound'].startswith('live') for part in (dock, headset)):
+        print("  The Mac's microphone is on. `mic unplug` or another sound turns it off.")
+
+
 def show(command, data, args):
     if args.json:
         print(json.dumps(data, indent=2))
@@ -196,6 +230,10 @@ def show(command, data, args):
             print(f'  signal   {data["standard"].upper()} {data["output"]} {data["scan"]} {data["aspect"]}, '
                   f'{data["fields"]} fields sent')
             print(f'  layers   {", ".join(data["layers"]) or "none"}')
+    elif command == 'radio':
+        show_radio(data)
+    elif command == 'mic':
+        show_mic(data)
     elif command == 'serial':
         print(f'{data["name"]}: accessory {"in" if data["accessory"] else "out"}  '
               f'id {data["id_ohms"]} ohms  supply '
@@ -243,7 +281,8 @@ def main():
     p.add_argument('--persist', action='store_true',
                    help='write guest disk changes to the run\'s disk clone (no -snapshot)')
     p.add_argument('--record-audio', action='store_true',
-                   help='record the guest\'s audio to the run\'s audio.wav (16-bit stereo PCM)')
+                   help='record the guest\'s audio to the run\'s audio.wav, and what the '
+                        'headphones play, radio included, to headphones.wav')
     p.add_argument('--battery', type=int, metavar='RAW',
                    help=f'raw battery reading, 0-{core.MAX_BATTERY} '
                         f'(default {core.DEFAULT_BATTERY})')
@@ -261,6 +300,8 @@ def main():
     p.add_argument('--qemu-arg', action='append', metavar='ARG',
                    help='extra QEMU argument, repeatable (use --qemu-arg=-global for '
                         'values that start with a dash)')
+    p.add_argument('--accessory', action='append', choices=list(core.ACCESSORIES),
+                   help='plug this in before the iPod starts (repeatable)')
     p.add_argument('--no-wait', action='store_true', help='return without waiting for boot')
     p.add_argument('--boot-timeout', type=int, default=180)
     p.add_argument('--elf', help='payload.elf matching --firmware, for --profile')
@@ -289,7 +330,7 @@ def main():
         a.signpost, a.heap, a.symbols, power=a.power, persist=a.persist, battery=a.battery,
         record_audio=a.record_audio, sysinfo=a.sysinfo, qemu_args=a.qemu_arg,
         drive=a.drive, cpu=a.cpu, cpu_mips=a.cpu_mips, tasks=a.tasks,
-        task_entries=a.task_entry))
+        task_entries=a.task_entry, accessory=a.accessory))
 
     p = sub.add_parser('disk', help='clone a test disk and install theme packs')
     p.add_argument('--base', required=True, help='disk image to clone (never modified)')
@@ -426,6 +467,76 @@ def main():
         q.add_argument('--id', type=int, metavar='OHMS',
                        help='identify resistor in ohms (default: unchanged, 500000 at launch); '
                        'the iPod reads it when the accessory goes in')
+    text = 'plug in Apple\'s Radio Remote, which receives made-up stations'
+    p = sub.add_parser('radio', help=text, description=text)
+    radio = p.add_subparsers(dest='radio_command', required=True)
+    q = radio.add_parser('plug', help='radio in; returns once the iPod has accepted it')
+    q.add_argument('--stations', metavar='FILE', help='JSON list of stations (see README.md)')
+    q.set_defaults(func=lambda a: core.radio_plug(a.name, a.stations))
+    radio.add_parser('unplug', help='radio out').set_defaults(
+        func=lambda a: core.accessory_unplug(a.name, 'radio'))
+    radio.add_parser('status', help='frequency, station and power').set_defaults(
+        func=lambda a: core.accessory_request(a.name, 'radio'))
+    q = radio.add_parser('stations', help='replace the stations while the radio is in')
+    q.add_argument('file')
+    q.set_defaults(func=lambda a: core.accessory_request(
+        a.name, 'radio', cmd='stations', stations=core.load_station_file(a.file)))
+    q = radio.add_parser('rds', help='change a station\'s name or text')
+    q.add_argument('--mhz', type=float, help='the station (default: the tuned one)')
+    q.add_argument('--station', help='station name, 8 characters')
+    q.add_argument('--text', help='radio text, up to 64 characters')
+    q.set_defaults(func=lambda a: core.accessory_request(
+        a.name, 'radio', cmd='rds', mhz=a.mhz, station=a.station, text=a.text))
+    q = radio.add_parser('press', help='press a button on the Radio Remote')
+    q.add_argument('button', choices=['play', 'up', 'down', 'next', 'prev'])
+    q.set_defaults(func=lambda a: core.accessory_request(
+        a.name, 'radio', cmd='press', button=a.button))
+    text = 'plug in a dock microphone or a headset with a remote'
+    p = sub.add_parser('mic', help=text, description=text)
+    mic = p.add_subparsers(dest='mic_command', required=True)
+
+    def where(q, required=False):
+        group = q.add_mutually_exclusive_group(required=required)
+        group.add_argument('--dock', dest='where', action='store_const', const='dock')
+        group.add_argument('--headset', dest='where', action='store_const', const='headset')
+
+    def sound(q):
+        group = q.add_mutually_exclusive_group()
+        group.add_argument('--wav', metavar='FILE', help='play this WAV, repeated')
+        group.add_argument('--tone', type=float, metavar='HZ', help='a test tone')
+        group.add_argument('--silence', action='store_true')
+        group.add_argument('--live', action='store_true',
+                           help='the Mac\'s microphone; needs a VM with a window')
+        q.add_argument('--level', type=float, metavar='DB', help='level in dBFS or gain in dB')
+        q.add_argument('--beat', type=float, metavar='HZ',
+                       help='swell the tone this often per second')
+        q.add_argument('--noise', type=float, metavar='DB', help='noise added at this level')
+
+    def spec(a):
+        return core.sound_spec(a.wav, a.tone, a.silence, a.live, a.level, a.beat, a.noise)
+    q = mic.add_parser('plug', help='microphone in (default sound: a tone)')
+    where(q, required=True)
+    sound(q)
+    q.set_defaults(func=lambda a: core.mic_plug(a.name, a.where, spec(a)))
+    q = mic.add_parser('unplug', help='microphone out')
+    where(q)
+    q.set_defaults(func=lambda a: core.mic_unplug(a.name, a.where))
+    q = mic.add_parser('sound', help='change what the microphone hears')
+    where(q)
+    sound(q)
+    q.set_defaults(func=lambda a: core.mic_sound(a.name, spec(a), a.where))
+    q = mic.add_parser('press', help='press a button on the headset\'s remote')
+    q.add_argument('button', choices=core.HEADSET_BUTTONS)
+    q.add_argument('--count', type=int, default=1, help='clicks (2 = double click)')
+    q.add_argument('--hold', type=float, default=core.HEADSET_CLICK, metavar='S',
+                   help=f'seconds each press lasts (default {core.HEADSET_CLICK})')
+    q.set_defaults(func=lambda a: core.mic_press(a.name, a.button, a.count, a.hold))
+    mic.add_parser('status', help='what is in and what it hears').set_defaults(
+        func=lambda a: core.mic_status(a.name))
+    for q in (*radio.choices.values(), *mic.choices.values()):
+        q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
+        q.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
+                       help='print results as JSON')
     p = named('hold', 'move the Hold switch on the running VM (on = locked)')
     p.add_argument('position', choices=['on', 'off'])
     p.set_defaults(func=lambda a: core.set_hold(a.name, a.position == 'on'))
