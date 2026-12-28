@@ -1,5 +1,5 @@
 /*
- * Disk timing for the S5L8702 ATA controller.
+ * Disk timing for the S5L8702 disk controllers.
  *
  * The IDE core finishes every command as fast as the host disk allows. This
  * works out how long the iPod's own drive would take, and the controller
@@ -178,6 +178,39 @@ void ipod_classic_disk_timing_reset(IPodClassicDiskTiming *t)
     t->head_lba = 0;
     t->cache_lo = t->cache_hi = -1;
     t->cache_at_ns = 0;
+    t->owed_ns = 0;
+}
+
+/*
+ * QEMU's main loop on macOS sleeps in whole milliseconds (g_poll, no ppoll),
+ * so a hold shorter than that ends up to a millisecond late. Busy time is
+ * kept as a balance: commands release at once while the balance is
+ * under MIN_HOLD_NS, a hold starts when it reaches it, and a late wake-up
+ * goes on the balance as time the next commands pay back. Over a transfer
+ * the guest waits the modelled total; single short commands jitter.
+ */
+#define MIN_HOLD_NS SCALE_MS
+#define MAX_PAYBACK_NS (20 * SCALE_MS)
+
+bool ipod_classic_disk_timing_hold(IPodClassicDiskTiming *t, int64_t now_ns,
+                                   int64_t start_ns, int64_t busy_ns,
+                                   int64_t *until_ns)
+{
+    t->owed_ns += busy_ns;
+    if (start_ns <= now_ns && t->owed_ns < MIN_HOLD_NS) {
+        return false;
+    }
+    *until_ns = start_ns + MAX(t->owed_ns, 0);
+    t->owed_ns = 0;
+    return true;
+}
+
+void ipod_classic_disk_timing_woke(IPodClassicDiskTiming *t, int64_t until_ns,
+                                   int64_t now_ns)
+{
+    if (now_ns > until_ns) {
+        t->owed_ns = MAX(t->owed_ns - (now_ns - until_ns), -MAX_PAYBACK_NS);
+    }
 }
 
 /*

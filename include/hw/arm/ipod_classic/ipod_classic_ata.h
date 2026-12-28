@@ -183,7 +183,6 @@ struct IPodClassicATAState {
     QEMUTimer *hold_timer;
     int64_t hold_until;
     int64_t spinup_until;         /* end of a spin-up after ATA_SWRST */
-    int64_t owed;                 /* busy ns not yet waited, < 0 when ahead */
     bool held;
     bool held_level;
 
