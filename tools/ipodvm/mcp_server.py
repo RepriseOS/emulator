@@ -46,6 +46,17 @@ MIC_SOUND = {'wav': {'type': 'string', 'description': 'WAV file to hear, repeate
              'beat': {'type': 'number', 'description': 'swell the tone N times per second'},
              'noise': {'type': 'number', 'description': 'noise added at this level, dB'}}
 
+# What a dock asks the iPod.
+DOCK_ACTIONS = ('attach', 'detach', 'press', 'now-playing', 'browse', 'play', 'cover', 'send')
+DOCK_OPTIONS = {
+    'button': {'type': 'string'}, 'hold': {'type': 'number'},
+    'category': {'type': 'string', 'description': 'browse: albums, songs, artists, ...'},
+    'path': {'type': 'array', 'items': {'type': 'string'}, 'description': 'picks like albums:3'},
+    'index': {'type': 'integer'}, 'start': {'type': 'integer'}, 'count': {'type': 'integer'},
+    'out': {'type': 'string'}, 'lingo': {'type': 'integer'}, 'command': {'type': 'integer'},
+    'data': {'type': 'string', 'description': 'send: hex'},
+    'wait': {'type': 'number', 'description': 'send: seconds to listen'}}
+
 TOOLS = [
     tool('vm_launch',
          'Boot a RepriseOS CFW image with the complete feature-test configuration and '
@@ -176,12 +187,21 @@ TOOLS = [
           'count': {'type': 'integer', 'minimum': 1, 'description': 'press: 2 = double click'},
           'hold': {'type': 'number', 'description': 'press: seconds held, default 0.1'}},
          ['action']),
+    tool('vm_dock', 'Car kit or dock on the dock connector of a running VM (firmware 2.0.5). '
+         'plug: a display shows the attached screen and can browse; a remote has buttons and '
+         'track info; a transmitter is told when to transmit. browse lists a category, below '
+         'the picks in path. play starts the songs of path at index. cover saves the cover '
+         'the iPod sends.',
+         {'name': NAME,
+          'action': {'type': 'string', 'enum': ['plug', 'unplug', 'status', *DOCK_ACTIONS]},
+          'mode': {'type': 'string', 'enum': list(core.DOCK_MODES)}, **DOCK_OPTIONS},
+         ['action']),
     tool('vm_headphones', 'Plain headphones on a running VM. VMs start with them in. unplug '
          'leaves the jack empty, plug puts them back. A headset is vm_mic.',
          {'name': NAME,
           'action': {'type': 'string', 'enum': ['plug', 'unplug', 'status']}}, ['action']),
-    tool('vm_tv', 'TV cable on the dock connector of a running VM (firmware 2.0.5). plug: the '
-         'firmware takes a TV cable as connected; TV out starts with a video or slideshow '
+    tool('vm_tv', 'TV cable on the dock connector of a running VM. plug: returns once '
+         'the iPod has accepted the cable; TV out starts with a video or slideshow '
          'when its TV Out setting is On, and a TV window opens unless the VM is headless. '
          'unplug takes it out. status returns cable, signal and layers. screenshot with tv '
          'returns the picture.',
@@ -384,6 +404,21 @@ def call(name, a):
             return core.mic_press(vm, a['button'], a.get('count', 1),
                                   a.get('hold', core.HEADSET_CLICK))
         return core.mic_status(vm)
+    if name == 'vm_dock':
+        action = a['action']
+        if action == 'plug':
+            return core.dock_plug(vm, a.get('mode', 'display'))
+        if action == 'unplug':
+            return core.accessory_unplug(vm, 'dock')
+        if action == 'cover':
+            return core.dock_cover(vm, a.get('out'))
+        request = {key: a[key] for key in ('button', 'hold', 'category', 'start', 'count',
+                                           'lingo', 'command', 'data', 'wait') if key in a}
+        if action in ('browse', 'play'):
+            request['path'] = core.dock_path(a.get('path'))
+        if action == 'play':
+            action, request['play'] = 'browse', a['index']
+        return core.accessory_request(vm, 'dock', cmd=action, **request)
     if name == 'vm_headphones':
         if a['action'] == 'status':
             return core.headphones_status(vm)

@@ -146,9 +146,9 @@ screen exists while the encoder runs and `tv-cable` is on. It has 480 or 576
 lines and the shape the signal asks for, 4:3 or 16:9.
 
 Firmware 2.0.5 starts TV out when a video or a slideshow plays, TV Out is On and
-a cable has passed Apple's accessory authentication. The machine cannot answer
-the authentication. `ipodvm tv plug` sets the firmware's flag for a passed cable
-in memory.
+an accessory has passed Apple's authentication. `ipodvm tv plug` plugs in such an
+accessory and skips the signature check, see
+[Dock accessories](dock-accessories.md#tv-cable).
 
 The firmware clears the flag when an accessory leaves. A slideshow or video that
 is playing keeps TV out running until it ends.

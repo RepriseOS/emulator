@@ -88,7 +88,7 @@ buttons. Its registers are in `ipod_classic_mikey.h`.
 
 Plain headphones are in the emulated jack unless `headphones` is off. Plugging a
 headset in or out pulls the detect line low for 2.5 s. Playback pauses when the jack
-empties.
+empties. It does not pause while a dock accessory is in.
 
 ## Voice Memos
 

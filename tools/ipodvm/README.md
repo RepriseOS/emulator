@@ -224,11 +224,10 @@ window yourself hides it until TV out starts again. `shot --tv` saves the
 picture, also with `--headless`. `tv status` shows the signal and the layers.
 TV Signal sets NTSC or PAL. TV Screen sets 4:3 or 16:9 for videos.
 
-`tv plug` works with firmware 2.0.5 and RepriseOS. A real cable proves itself
-with Apple's accessory authentication, which the emulator cannot do. `tv plug`
-sets the firmware's "cable accepted" flag in memory instead, so a test covers
-the picture and not the cable check. A new launch starts without a cable. A TV
-cable and a serial accessory cannot be in the dock together.
+`tv plug` works with firmware 2.0.5 and RepriseOS. The cable is an accessory on
+the dock's serial line, like the [radio](#radio-and-microphones), and Apple's
+signature check is skipped in the same way. It tells the iPod its signal type.
+`launch --accessory tv-cable` starts with a composite cable in.
 
 `TVTRACE=1` logs the TV registers. [TV out](../../docs/ipod/classic-hardware.md#tv-out)
 describes the hardware and what the picture leaves out.
@@ -282,11 +281,12 @@ SOUND is `--tone HZ`, `--wav FILE`, `--silence` or `--live`, with `--level DB`,
 permission the first time. It stops with `mic unplug` or another sound, and no
 other command turns it on.
 
-`launch --accessory radio|dock-mic|headset` plugs one in before the iPod starts.
-`launch --accessory no-headphones` starts with an empty jack.
-The dock holds one accessory at a time: the radio, a microphone, a TV cable or a
-serial accessory. A headset goes with any of them. `--record-audio` also writes
-`headphones.wav`, which holds the radio. `audio.wav` does not.
+`launch --accessory NAME` plugs one in before the iPod starts. NAME is `radio`,
+`dock-mic`, `headset`, `dock`, `tv-cable` or `no-headphones`.
+The dock connector holds one accessory at a time: the radio, a microphone, a
+[dock](#docks-and-headphones), a TV cable or a serial accessory. A
+headset goes with any of them. `--record-audio` also writes `headphones.wav`, which
+holds the radio. `audio.wav` does not.
 
 Launch with `--drive hdd` to play a memo after recording it. With the default disk
 speed a fault in firmware 2.0.5 leaves playback at 0:00 after a recording. A new
@@ -300,12 +300,48 @@ small daemon per VM (`accessory.py`), and `accessory.log` in the run directory
 lists its packets. The packets and the hardware are in
 [FM radio and microphones](../../docs/ipod/radio-and-microphones.md).
 
-## Headphones
+## Docks and headphones
+
+These work with firmware 2.0.5 and RepriseOS.
+
+`dock plug` puts a dock with a display into the dock connector, like a car kit. It
+browses the library and plays music. While it browses, the iPod shows the dock's
+name and "Ok to disconnect." `dock plug --remote` is a dock with a remote. The iPod keeps its
+menus. `dock plug --transmitter` is an FM transmitter. `dock status` shows whether
+the iPod told it to transmit.
+
+| Command | Does |
+| --- | --- |
+| `dock plug [--display\|--remote\|--transmitter]` | dock in; returns once the iPod has accepted it |
+| `dock press BUTTON [--hold S]` | presses a button, for example `play-pause`, `next`, `volume-up` or `menu` |
+| `dock now-playing` | song, position, volume, shuffle and repeat |
+| `dock browse CATEGORY [--in CATEGORY:INDEX] [--start N] [--count N]` | lists part of the library |
+| `dock play INDEX [--in CATEGORY:INDEX]` | plays the songs of a selection, from song INDEX |
+| `dock cover [--out FILE]` | saves the cover of the playing song as a PNG |
+| `dock attach`, `dock detach` | shows the attached screen; gives the menus back |
+| `dock send LINGO COMMAND [HEX] [--wait S]` | sends any packet and prints what comes back |
+| `dock unplug`, `dock status` | takes it out; shows what is in |
+
+CATEGORY is `playlists`, `artists`, `albums`, `genres`, `songs`, `composers`,
+`audiobooks` or `podcasts`. `--in` goes into an entry and can be repeated:
+
+```sh
+ipodvm.py dock browse albums
+ipodvm.py dock browse songs --in albums:3
+ipodvm.py dock play 0 --in albums:3
+```
+
+`browse` and `play` need a display dock. The packets are in
+[Dock accessories](../../docs/ipod/dock-accessories.md).
+
+After `usb unplug` from a computer, wait until the main menu is back before a dock
+goes in. Firmware 2.0.5 crashes when one starts to browse while the iPod
+still loads its library.
 
 VMs start with plain headphones in the jack. `headphones unplug` leaves the jack
-empty, and playback pauses after about a second. `headphones plug` puts them back.
-`headphones status` shows what is in the jack. After `mic unplug --headset` plain
-headphones are in the jack.
+empty, and playback pauses after about a second. Playback does not pause while a dock
+is in. `headphones plug` puts them back. `headphones status` shows what is in the
+jack. After `mic unplug --headset` plain headphones are in the jack.
 
 ## Reading the screen
 
@@ -369,7 +405,7 @@ edge (shown for about two seconds after scrolling).
 | `hold on\|off` | move the Hold switch while running (`on` = locked) |
 | `serial plug\|unplug\|status` | plug in or pull a dock serial accessory; `plug` takes the far end's `--rate`, `--format`, `--id` |
 | `radio …`, `mic …` | plug in and drive the FM radio, a dock microphone or a headset; see [Radio and microphones](#radio-and-microphones) |
-| `headphones plug\|unplug\|status` | plain headphones in the jack; see [Headphones](#headphones) |
+| `dock …`, `headphones …` | plug in and drive a dock or an FM transmitter; empty the headphone jack; see [Docks and headphones](#docks-and-headphones) |
 | `tv plug\|unplug\|status` | connect or pull a TV cable; `plug` takes `--type composite\|s-video\|component` |
 | `speed N` | run guest time N times faster (1–64) while running |
 | `hmp LINE…` | raw HMP command, e.g. `hmp info registers` |
@@ -463,7 +499,7 @@ claude mcp add ipodvm -- python3 /path/to/emulator/tools/ipodvm/mcp_server.py
 
 Tools: `disk_prepare`, `vm_launch` (`repo` names the firmware repository;
 relative paths resolve against it),
-`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_tv`, `vm_radio`, `vm_mic`, `vm_headphones`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
+`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_tv`, `vm_radio`, `vm_mic`, `vm_dock`, `vm_headphones`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
 `press`, `select`, `menu`, `screenshot`, `wait`, `profile_keys`,
 `profile_dump`, `profile_control`, `hmp`, and the debugging tools `mem_read`,
 `mem_write`, `debug_break`, `debug_step` and `reg_write`. Results are JSON text; pass

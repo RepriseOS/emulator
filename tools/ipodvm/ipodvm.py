@@ -148,6 +148,39 @@ def show_radio(data):
     print(f'  stations {", ".join(f"{mhz:g}" for mhz in data["stations"]) or "none"}')
 
 
+def show_dock(data):
+    if 'now_playing' in data:
+        playing = data['now_playing']
+        print(f'{data["name"]}: {playing["state"]}')
+        if 'title' in playing:
+            print(f'  {playing["title"]} / {playing["artist"]} / {playing["album"]}\n'
+                  f'  track    {playing.get("index", "")}  at {playing["position_ms"] / 1000:.1f} of '
+                  f'{playing["length_ms"] / 1000:.1f} s')
+        volume = ('' if 'volume' not in playing else 'volume   muted  ' if playing['muted'] else
+                  f'volume   {playing["volume"]}  ')
+        print(f'  {volume}shuffle {playing["shuffle"]}  repeat {playing["repeat"]}')
+    elif 'records' in data:
+        print(f'{data["name"]}: {data["total"]} {data["category"]}')
+        for record in data['records']:
+            print(f'  {record["index"]:5}  {record["name"]}')
+    elif 'cover' in data:
+        print(f'{data["cover"]}  {data["width"]} x {data["height"]}')
+    elif 'replies' in data:
+        for reply in data['replies']:
+            print(f'{reply["lingo"]:02x} {reply["command"]:02x} {reply["data"]}')
+    elif not data.get('accessory'):
+        print(f'{data["name"]}: no dock')
+    else:
+        extra = ''
+        if 'attached' in data:
+            extra = ', attached' if data['attached'] else ', not attached'
+        if 'transmitting' in data:
+            extra = {True: ', on', False: ', off', None: ', not told yet'}[data['transmitting']]
+        print(f'{data["name"]}: {data["mode"]} dock in, {data["state"]}{extra}')
+        if data.get('error'):
+            print(f'  error    {data["error"]}')
+
+
 def show_mic(data):
     if 'button' in data:
         print(f'{data["name"]}: {data["button"]} pressed'
@@ -223,15 +256,21 @@ def show(command, data, args):
             print(f'  video    {video["codec"]} {video["width"]}x{video["height"]}, '
                   f'{video["frames"]} frames, {video["missed"]} without a picture')
     elif command == 'tv':
-        note = ' (not accepted by the firmware: plug it in again)' if data['cable'] > data['accepted'] else ''
+        note = ''
+        if data['cable'] and not data['accepted']:
+            note = f' ({data["cable_state"] or "no accessory"})'
         print(f'{data["name"]}: TV cable {"in" if data["cable"] else "out"}{note}  '
               f'TV out {"on" if data["running"] else "off"}')
+        if data.get('error'):
+            print(f'  error    {data["error"]}')
         if data['running']:
             print(f'  signal   {data["standard"].upper()} {data["output"]} {data["scan"]} {data["aspect"]}, '
                   f'{data["fields"]} fields sent')
             print(f'  layers   {", ".join(data["layers"]) or "none"}')
     elif command == 'radio':
         show_radio(data)
+    elif command == 'dock':
+        show_dock(data)
     elif command == 'headphones':
         print(f'{data["name"]}: headphone jack: {data["jack"]}')
     elif command == 'mic':
@@ -254,6 +293,52 @@ def show(command, data, args):
         for key, value in data.items():
             if value is not None:
                 print(f'{key}: {value}')
+
+
+def add_dock_commands(commands):
+    """What a dock asks the iPod."""
+    def ask(q, cmd, options=lambda a: {}):
+        q.set_defaults(func=lambda a: core.accessory_request(a.name, 'dock', cmd=cmd,
+                                                             **options(a)))
+
+    def below(q):
+        q.add_argument('--in', dest='path', action='append', metavar='CATEGORY:INDEX',
+                       help='below this entry; repeat it to go deeper')
+    ask(commands.add_parser('status', help='state of the dock'), 'status')
+    ask(commands.add_parser('attach', help='show the attached screen again'), 'attach')
+    ask(commands.add_parser('detach', help='give the menus back'), 'detach')
+    q = commands.add_parser('press', help='press a button on the remote')
+    q.add_argument('button', help='play-pause, next, volume-up, menu, select, ...')
+    q.add_argument('--hold', type=float, metavar='S', help='seconds (default 0.15)')
+    ask(q, 'press', lambda a: {'button': a.button, 'hold': a.hold})
+    ask(commands.add_parser('now-playing', help='what the iPod says it plays'), 'now-playing')
+    q = commands.add_parser('browse', help='list a category of the library')
+    q.add_argument('category', help='playlists, artists, albums, genres, songs, composers, '
+                   'audiobooks or podcasts')
+    below(q)
+    q.add_argument('--start', type=int, default=0)
+    q.add_argument('--count', type=int, help='at most this many (default 100)')
+    ask(q, 'browse', lambda a: {'category': a.category, 'path': core.dock_path(a.path),
+                                'start': a.start, 'count': a.count})
+    q = commands.add_parser('play', help='play the songs of a selection')
+    q.add_argument('index', type=int, help='the song to start with')
+    below(q)
+    ask(q, 'browse', lambda a: {'play': a.index, 'path': core.dock_path(a.path)})
+    q = commands.add_parser('cover', help='save the cover of the playing track as a PNG')
+    q.add_argument('--out', metavar='FILE')
+    q.set_defaults(func=lambda a: core.dock_cover(a.name, a.out))
+    q = commands.add_parser('send', help='send any packet and print what comes back')
+    q.add_argument('lingo', type=lambda v: int(v, 16), help='hex')
+    q.add_argument('packet_command', metavar='command', type=lambda v: int(v, 16), help='hex')
+    q.add_argument('data', nargs='?', default='', help='hex')
+    q.add_argument('--wait', type=float, default=1.0, metavar='S')
+    q.set_defaults(func=lambda a: core.accessory_request(
+        a.name, 'dock', cmd='send', lingo=a.lingo, command=a.packet_command,
+        data=a.data, wait=a.wait))
+    for q in commands.choices.values():
+        q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
+        q.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
+                       help='print results as JSON')
 
 
 def main():
@@ -539,6 +624,19 @@ def main():
         q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
         q.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
                        help='print results as JSON')
+    text = 'plug in a car kit or dock and let it control the iPod'
+    p = sub.add_parser('dock', help=text, description=text)
+    dock = p.add_subparsers(dest='dock_command', required=True)
+    q = dock.add_parser('plug', help='dock in (default: a display)')
+    group = q.add_mutually_exclusive_group()
+    for mode, what in (('display', 'browses and shows the attached screen'),
+                       ('remote', 'buttons and track info only'),
+                       ('transmitter', 'an FM transmitter')):
+        group.add_argument(f'--{mode}', dest='mode', action='store_const', const=mode, help=what)
+    q.set_defaults(func=lambda a: core.dock_plug(a.name, a.mode or 'display'))
+    dock.add_parser('unplug', help='dock out').set_defaults(
+        func=lambda a: core.accessory_unplug(a.name, 'dock'))
+    add_dock_commands(dock)
     text = 'plug in or pull plain headphones'
     p = sub.add_parser('headphones', help=text, description=text)
     jack = p.add_subparsers(dest='headphones_command', required=True)
