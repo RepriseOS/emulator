@@ -41,6 +41,10 @@ Third-party work included or built upon:
 - iPodLinux ipodloader2: where the iPod Video keeps its SysInfo block. GPL-2.0.
 - Linux, drivers/media/platform/s5p-tv: register bits of Samsung's later TV
   blocks, compared with those of the iPod classic. No code from it is included.
+- RepriseOS iap-auth-bypass by RaduTek
+  (https://github.com/RepriseOS/extensions): the idea of answering the iPod's
+  accessory signature check at its call sites, in tools/ipodvm. No code from it
+  is included.
 - The S5L8702 QEMU work of freemyipod (https://github.com/freemyipod/qemu):
   reference for hardware behaviour. No code from it is included.
 

@@ -822,7 +822,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
            timeline=None, signpost=False, heap=None, symbols=None, cwd=None,
            power='adapter', persist=False, battery=None, record_audio=False,
            sysinfo=None, qemu_args=None, drive=None, cpu=None, cpu_mips=None,
-           tasks=None, task_entries=None):
+           tasks=None, task_entries=None, accessory=None):
     """Start a VM; with `wait`, return once the first screen is stable."""
     cwd = Path(cwd or Path.cwd())
     firmware = Path(firmware).expanduser().resolve()
@@ -843,6 +843,11 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
         raise Failure(f'unknown power {power!r}; use {sorted(POWER)}')
     if drive is not None and drive not in DRIVES:
         raise Failure(f'unknown drive {drive!r}; use {sorted(DRIVES)}')
+    for item in accessory or ():
+        if item not in ACCESSORIES:
+            raise Failure(f'unknown accessory {item!r}; use {list(ACCESSORIES)}')
+    if 'radio' in (accessory or ()) and 'dock-mic' in accessory:
+        raise Failure('the dock connector takes the radio or the microphone, not both')
     if cpu is not None and cpu not in CPU:
         raise Failure(f'unknown cpu {cpu!r}; use {list(CPU)}')
     if cpu_mips is not None and not 1 <= cpu_mips <= 1000000:
@@ -863,6 +868,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
         if vm_pid(run):
             raise Failure(f'{name} is already running; quit it first')
         stop_usb_host(run)
+        stop_accessory(run)
         shutil.rmtree(run)
     run.mkdir(parents=True)
 
@@ -883,6 +889,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
     # grows by 176 KB per second of playback, so only runs that ask get one.
     if record_audio:
         environment['AUDIOWAV'] = str(run / 'audio.wav')
+        environment['AUDIOJACKWAV'] = str(run / 'headphones.wav')
     environment.pop('PMUCHARGER', None)
     if POWER[power]:
         environment['PMUCHARGER'] = POWER[power]
@@ -990,7 +997,10 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
     result = {'name': name, 'pid': process.pid, 'run': str(run), 'title': title,
               'profile': profiling, 'power': power,
               'disk': str(run / 'disk.img') if persist else None,
-              'audio': str(run / 'audio.wav') if record_audio else None}
+              'audio': str(run / 'audio.wav') if record_audio else None,
+              'headphones': str(run / 'headphones.wav') if record_audio else None}
+    for item in accessory or ():
+        ACCESSORIES[item](name)
     if not wait:
         result['state'] = 'booting'
         return result
@@ -1247,6 +1257,8 @@ def serial_configure(qmp, rate=None, fmt=None, ohms=None, present=None):
 def serial_plug(name, rate=None, fmt=None, ohms=None):
     """Plug a serial accessory into the dock connector of a running VM."""
     run = run_dir(name)
+    if accessory_pid(run):
+        raise Failure(f'{dock_accessory(run)} is in the dock connector; unplug it first')
     with QMP(run) as qmp:
         if 'tv-cable' in {p['name'] for p in qmp.execute('qom-list', {'path': '/machine'})}:
             if qmp.execute('qom-get', {'path': '/machine', 'property': 'tv-cable'}):
@@ -1258,6 +1270,9 @@ def serial_plug(name, rate=None, fmt=None, ohms=None):
 
 def serial_unplug(name):
     run = run_dir(name)
+    if accessory_pid(run):
+        raise Failure(f'{dock_accessory(run)} is in the dock connector; unplug it with '
+                      'its own command')
     with QMP(run) as qmp:
         serial_configure(qmp, present=False)
         state = serial_state(qmp)
@@ -1300,10 +1315,12 @@ def tv_cable_address(gdb):
 
 
 def tv_state(run, signal=None, plug=None):
+    # Asked first: the accessory needs QMP to answer.
+    holder = dock_accessory(run) if plug else None
     with QMP(run) as qmp:
         accessory = qmp.execute('qom-get', {'path': '/machine', 'property': 'accessory'})
         if plug and accessory:
-            raise Failure('a serial accessory is in the dock connector; unplug it first')
+            raise Failure(f'{holder} is in the dock connector; unplug it first')
         running = qmp.running()
         accepted = False
         try:
@@ -1346,6 +1363,288 @@ def tv_unplug(name):
 
 def tv_status(name):
     return {'name': name, **tv_state(run_dir(name))}
+
+
+# Firmware 2.0.5: the two calls of the accessory signature check in the handler
+# of RetDevAuthenticationSignature. Both return 0 for a valid signature
+# (reversing docs/2.0.5/iap-auth.md).
+IAP_VERIFY_CALLS = {0x081893a8: 0xebfe923e, 0x081893fc: 0xebff3fbe}
+IAP_ACCEPT = 0xe3a00000     # mov r0, #0
+
+
+def iap_accept(run, accept):
+    """Have the iPod accept any accessory signature, or check signatures again.
+
+    Returns who decides: 'emulator', 'iPod', or 'firmware' where the running
+    firmware has replaced a call itself. That call is left alone."""
+    decides = 'emulator' if accept else 'iPod'
+    with QMP(run) as qmp:
+        running = qmp.running()
+        try:
+            with GDB(run) as gdb:           # pauses the guest
+                for address, call in IAP_VERIFY_CALLS.items():
+                    word = struct.unpack('<I', gdb.read(address, 4))[0]
+                    if word not in (call, IAP_ACCEPT):
+                        decides = 'firmware'
+                        continue
+                    gdb.write(address, struct.pack('<I', IAP_ACCEPT if accept else call))
+        finally:
+            if running:
+                qmp.cont()
+    return decides
+
+
+def accessory_pid(run):
+    try:
+        pid = int((run / 'accessory.pid').read_text())
+    except (FileNotFoundError, ValueError):
+        return None
+    return pid if pid_alive(pid) else None
+
+
+def dock_accessory(run):
+    """What the dock's serial line holds, for a message."""
+    if not accessory_pid(run):
+        return 'a serial accessory'
+    kind = _accessory_call(run, {'cmd': 'status'})['accessory']
+    return 'the radio' if kind == 'radio' else 'a dock microphone'
+
+
+def stop_accessory(run):
+    """End a run's accessory daemon, if one is left."""
+    pid = accessory_pid(run)
+    if not pid:
+        return
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(pid, 15)
+    for _ in range(100):
+        if not pid_alive(pid):
+            break
+        time.sleep(0.05)
+    else:       # it waits for QMP; the VM is about to go anyway
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, 9)
+    for name in ('accessory.pid', 'accessory.sock'):
+        (run / name).unlink(missing_ok=True)
+
+
+def _accessory_call(run, request):
+    import accessory
+    try:
+        return accessory.call(run, request)
+    except accessory.AccessoryError as error:
+        raise Failure(str(error))
+    except (FileNotFoundError, ConnectionRefusedError):
+        raise Failure(f'{run.name}: no radio or dock microphone plugged in')
+    except TimeoutError:
+        raise Failure('no answer from the accessory; see accessory.log')
+
+
+def accessory_plug(name, kind, wait=30.0, **options):
+    """Plug an accessory into the dock and wait until the iPod has accepted it."""
+    run = run_dir(name)
+    if accessory_pid(run):
+        raise Failure(f'{dock_accessory(run)} is in the dock connector; unplug it first')
+    with QMP(run) as qmp:
+        for held, what in (('accessory', 'a serial accessory'), ('tv-cable', 'a TV cable')):
+            if qmp.execute('qom-get', {'path': '/machine', 'property': held}):
+                raise Failure(f'{what} is in the dock connector; unplug it first')
+    (run / 'accessory.sock').unlink(missing_ok=True)
+    log_path = run / 'accessory.log'
+    with log_path.open('a') as output:
+        process = subprocess.Popen(
+            [sys.executable, str(TOOL / 'accessory.py'), 'serve', str(run), kind,
+             json.dumps(options)], stdout=output, stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL, start_new_session=True)
+    deadline = time.time() + 40
+    while not (run / 'accessory.sock').exists():
+        if process.poll() is not None:
+            raise Failure(log_path.read_text().strip().splitlines()[-1])
+        if time.time() > deadline:
+            stop_accessory(run)
+            raise Failure(f'the accessory did not start; see {log_path}')
+        time.sleep(0.1)
+    deadline = time.time() + wait
+    while True:
+        state = _accessory_call(run, {'cmd': 'status'})
+        if state['authenticated'] or 'refused' in state['state'] or time.time() > deadline:
+            return {'name': name, **state}
+        time.sleep(0.3)
+
+
+def accessory_unplug(name, kind=None):
+    run = run_dir(name)
+    state = _accessory_call(run, {'cmd': 'status'})
+    if kind and state['accessory'] != kind:
+        raise Failure(f'the dock connector holds a {state["accessory"]}, not a {kind}')
+    _accessory_call(run, {'cmd': 'unplug'})
+    for _ in range(300):
+        if not accessory_pid(run):
+            return {'name': name, 'accessory': None}
+        time.sleep(0.1)
+    raise Failure(f'the accessory did not stop; see {run / "accessory.log"}')
+
+
+def accessory_request(name, kind, **request):
+    """Pass one request to the plugged-in radio or dock microphone."""
+    run = run_dir(name)
+    state = _accessory_call(run, {'cmd': 'status'})
+    if state['accessory'] != kind:
+        raise Failure(f'the dock connector holds a {state["accessory"]}, not a {kind}')
+    if request.get('cmd', 'status') != 'status':
+        state = _accessory_call(run, request)
+    return {'name': name, **state}
+
+
+def sound_spec(wav=None, tone=None, silence=False, live=False, level=None, beat=None,
+               noise=None):
+    """The machine's description of a microphone's sound (ipod_classic_audioin.h).
+    None when nothing was asked for."""
+    chosen = [what for what, on in (('wav', wav), ('tone', tone is not None), ('live', live),
+                                    ('silence', silence)) if on]
+    if len(chosen) > 1:
+        raise Failure(f'choose one sound, not {" and ".join(chosen)}')
+    kind = chosen[0] if chosen else None
+    if kind is None:
+        if level is None and beat is None and noise is None:
+            return None
+        kind = 'tone'
+    if beat is not None and kind != 'tone':
+        raise Failure('beat belongs to a tone')
+    if noise is not None and kind not in ('tone', 'wav'):
+        raise Failure('noise goes with a tone or a WAV')
+    if level is not None and kind == 'silence':
+        raise Failure('silence has no level')
+    options = [('hz', tone), ('db', level), ('beat', beat), ('noise', noise)]
+    spec = kind + ''.join(f',{key}={value:g}' for key, value in options if value is not None)
+    if wav:
+        path = Path(wav).expanduser().resolve()
+        if not path.is_file():
+            raise Failure(f'{path} not found')
+        spec += f',path={path}'
+    return spec
+
+
+def load_station_file(path):
+    try:
+        return json.loads(Path(path).expanduser().read_text())
+    except (OSError, ValueError) as error:
+        raise Failure(f'{path}: {error}')
+
+
+def radio_plug(name, stations=None, wait=30.0):
+    """Plug in Apple's Radio Remote."""
+    options = {} if stations is None else {'stations': load_station_file(stations)}
+    return accessory_plug(name, 'radio', wait, **options)
+
+
+HEADSET_BUTTONS = ('center', 'up', 'down')
+# A remote's click, and the pause before the next one of a double click.
+HEADSET_CLICK, HEADSET_CLICK_GAP = 0.1, 0.1
+
+
+def _machine(run, **properties):
+    with QMP(run) as qmp:
+        for key, value in properties.items():
+            qmp.execute('qom-set', {'path': '/machine', 'property': key.replace('_', '-'),
+                                    'value': value})
+        return {key: qmp.execute('qom-get', {'path': '/machine', 'property': key})
+                for key in ('headset', 'headset-mic', 'headset-button')}
+
+
+def mic_plug(name, where, sound=None, wait=30.0):
+    """Plug in a microphone: `dock`, or `headset` with its remote."""
+    sound = sound or 'tone'
+    if where == 'dock':
+        accessory_plug(name, 'microphone', wait, sound=sound)
+        return mic_status(name)
+    run = run_dir(name)
+    if _machine(run)['headset']:
+        raise Failure(f'{name}: a headset is already plugged in')
+    _machine(run, headset_mic=sound)
+    _machine(run, headset=True)
+    return mic_status(name)
+
+
+def _mic_where(name, run, where):
+    """The microphone a command means: `where`, or the only one plugged in."""
+    present = []
+    if _machine(run)['headset']:
+        present.append('headset')
+    if accessory_pid(run) and \
+            _accessory_call(run, {'cmd': 'status'})['accessory'] == 'microphone':
+        present.append('dock')
+    if where:
+        if where not in present:
+            raise Failure(f'{name}: no {"headset" if where == "headset" else "dock microphone"} '
+                          'plugged in')
+        return where
+    if not present:
+        raise Failure(f'{name}: no microphone plugged in')
+    if len(present) > 1:
+        raise Failure('two microphones are plugged in; name one with --dock or --headset')
+    return present[0]
+
+
+def mic_unplug(name, where=None):
+    run = run_dir(name)
+    if _mic_where(name, run, where) == 'dock':
+        accessory_unplug(name, 'microphone')
+    else:
+        _machine(run, headset=False, headset_mic='silence')
+    return mic_status(name)
+
+
+def mic_sound(name, sound, where=None):
+    """Change what a plugged-in microphone hears."""
+    if not sound:
+        raise Failure('name a sound')
+    run = run_dir(name)
+    if _mic_where(name, run, where) == 'dock':
+        accessory_request(name, 'microphone', cmd='sound', sound=sound)
+    else:
+        _machine(run, headset_mic=sound)
+    return mic_status(name)
+
+
+def mic_press(name, button, count=1, hold=HEADSET_CLICK):
+    """Press a button of the headset's remote `count` times."""
+    if button not in HEADSET_BUTTONS:
+        raise Failure(f'unknown button {button!r}; use {list(HEADSET_BUTTONS)}')
+    if count < 1 or hold <= 0:
+        raise Failure('count and hold must be positive')
+    if not _machine(run_dir(name))['headset']:
+        raise Failure(f'{name}: no headset plugged in')
+    with QMP(run_dir(name)) as qmp:
+        def held(value):
+            qmp.execute('qom-set', {'path': '/machine', 'property': 'headset-button',
+                                    'value': value})
+        try:
+            for click in range(count):
+                if click:
+                    time.sleep(HEADSET_CLICK_GAP)
+                held(button)
+                time.sleep(hold)
+                held('none')
+        finally:
+            held('none')
+    return {'name': name, 'button': button, 'count': count}
+
+
+def mic_status(name):
+    run = run_dir(name)
+    machine = _machine(run)
+    dock = _accessory_call(run, {'cmd': 'status'}) if accessory_pid(run) else None
+    return {'name': name,
+            'dock': dock if dock and dock['accessory'] == 'microphone' else None,
+            'headset': {'sound': machine['headset-mic'], 'button': machine['headset-button']}
+            if machine['headset'] else None}
+
+
+# What `launch` can plug in before the iPod starts.
+ACCESSORIES = {'radio': lambda name: accessory_plug(name, 'radio', wait=0),
+               'dock-mic': lambda name: mic_plug(name, 'dock', wait=0),
+               'headset': lambda name: mic_plug(name, 'headset')}
 
 
 def set_battery(name, raw):
@@ -1412,6 +1711,7 @@ def list_vms():
 def quit_vm(name):
     run = run_dir(name)
     stop_usb_host(run)
+    stop_accessory(run)
     pid = vm_pid(run)
     if pid is None:
         return {'name': name, 'state': 'not running'}

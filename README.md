@@ -6,7 +6,7 @@ An iPod emulator for developing and testing [RepriseOS](https://github.com/Repri
 
 | Machine | iPod | Boots |
 |---|---|---|
-| `iPod-Classic` | iPod classic, Samsung S5L8702 | RepriseOS and Apple firmware 2.0.5, with music playback, USB disk mode, standby and dock accessories |
+| `iPod-Classic` | iPod classic, Samsung S5L8702 | RepriseOS and Apple firmware 2.0.5, with music playback, USB disk mode, standby, dock accessories, FM radio and microphones |
 | `iPod-Video` | iPod 5th generation, PortalPlayer PP5022 | Rockbox and Apple's firmware up to their menus, without sound |
 
 This repository contains no Apple firmware. You need [files from your own iPod](docs/ipod/firmware.md).
