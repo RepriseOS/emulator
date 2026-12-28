@@ -598,6 +598,7 @@ def parse_layout(path):
     payload/native/layout.h."""
     text = Path(path).read_text()
     for base_key, offset_key in (('CORE_BASE', 'CORE_FILE_OFFSET'),
+                                 ('REPRISE_PAYLOAD_BASE', 'REPRISE_PAYLOAD_FILE_OFFSET'),
                                  ('CFW_PAYLOAD_BASE', 'CFW_PAYLOAD_FILE_OFFSET')):
         base = re.search(rf'#define\s+{base_key}\s+(0x[0-9a-fA-F]+)', text)
         offset = re.search(rf'#define\s+{offset_key}\s+(0x[0-9a-fA-F]+)', text)

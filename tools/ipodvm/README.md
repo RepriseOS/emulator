@@ -557,7 +557,7 @@ tens of seconds; navigation takes a few seconds per step.
 
 ```sh
 ipodvm launch --firmware … --disk … --elf .build/payload/payload.elf \
-    --profile 'cfw_theme_*' --fn 0x081215d8:UIProcessMessage [--trace] [--signpost]
+    --profile 'rvx_*' --fn 0x081215d8:UIProcessMessage [--trace] [--signpost]
 ipodvm profile keys e e            # reset, send keys, dump, report
 ipodvm profile reset|start|stop|dump
 ```
@@ -612,7 +612,7 @@ axis (1 µs = 1 instruction) instead of host time.
 ```sh
 ipodvm launch --firmware … --disk … --heap \
     [--symbols <firmware repo>/ghidra/analysis/2.0.5/osos/functions.jsonl] \
-    [--elf … --profile 'cfw_*']
+    [--elf … --profile 'rvx_*']
 ipodvm profile keys ret            # what this input allocated, and what it left live
 ipodvm profile heap                # heap section only
 ```
