@@ -1,5 +1,5 @@
 /*
- * Disk timing for the S5L8702 ATA controller: how long a hard disk or a flash
+ * Disk timing for the S5L8702 disk controllers: how long a hard disk or a flash
  * adapter takes to answer each ATA command.
  *
  * See hw/arm/ipod_classic/ipod_classic_disk_timing.c.
@@ -44,6 +44,7 @@ typedef struct IPodClassicDiskTiming {
     int64_t head_lba;
     int64_t cache_lo, cache_hi;   /* sectors in the read-ahead buffer */
     int64_t cache_at_ns;          /* when cache_hi was reached */
+    int64_t owed_ns;              /* busy time not yet waited, < 0 when ahead */
 } IPodClassicDiskTiming;
 
 void ipod_classic_disk_timing_realize(IPodClassicDiskTiming *t, Error **errp);
@@ -60,6 +61,19 @@ int64_t ipod_classic_disk_timing_command(IPodClassicDiskTiming *t,
                                          uint8_t nsect_raw, int64_t lba,
                                          uint32_t count, int64_t nb_sectors,
                                          int64_t now_ns);
+
+/*
+ * Add a command's busy time, which starts at start_ns, to the time owed.
+ * Returns true and sets *until_ns when the controller has to hold the drive
+ * busy, false when the command may complete at once.
+ */
+bool ipod_classic_disk_timing_hold(IPodClassicDiskTiming *t, int64_t now_ns,
+                                   int64_t start_ns, int64_t busy_ns,
+                                   int64_t *until_ns);
+
+/* The hold until until_ns ended at now_ns. */
+void ipod_classic_disk_timing_woke(IPodClassicDiskTiming *t, int64_t until_ns,
+                                   int64_t now_ns);
 
 /*
  * A device reset through ATA_SWRST. Returns how long the drive stays busy

@@ -105,25 +105,12 @@ static void ipod_classic_ata_release(void *opaque)
     }
 }
 
-/*
- * QEMU's main loop on macOS sleeps in whole milliseconds (g_poll, no ppoll),
- * so a hold shorter than that ends up to a millisecond late. Busy time is
- * kept as a balance: commands release at once while the balance is
- * under MIN_HOLD_NS, a hold starts when it reaches it, and a late wake-up
- * goes on the balance as time the next commands pay back. Over a transfer
- * the guest waits the modelled total; single short commands jitter.
- */
-#define MIN_HOLD_NS SCALE_MS
-#define MAX_PAYBACK_NS (20 * SCALE_MS)
-
 static void ipod_classic_ata_hold_expired(void *opaque)
 {
     IPodClassicATAState *s = opaque;
-    int64_t late = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - s->hold_until;
 
-    if (late > 0) {
-        s->owed = MAX(s->owed - late, -MAX_PAYBACK_NS);
-    }
+    ipod_classic_disk_timing_woke(&s->timing, s->hold_until,
+                                  qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
     ipod_classic_ata_release(s);
 }
 
@@ -172,10 +159,8 @@ static void ipod_classic_ata_timed_command(IPodClassicATAState *s,
                 PRId64 "us%s\n", cmd, ide_get_sector(is), is->nsector,
                 busy / 1000, s->timing.standby ? " standby" : "");
     }
-    s->owed += busy;
-    if (start > now || s->owed >= MIN_HOLD_NS) {
-        s->hold_until = start + MAX(s->owed, 0);
-        s->owed = 0;
+    if (ipod_classic_disk_timing_hold(&s->timing, now, start, busy,
+                                      &s->hold_until)) {
         timer_mod(s->hold_timer, s->hold_until);
     } else {
         timer_del(s->hold_timer);
@@ -670,7 +655,6 @@ static void ipod_classic_ata_reset(DeviceState *dev)
     timer_del(s->hold_timer);
     s->held = false;
     s->held_level = false;
-    s->owed = 0;
     s->spinup_until = 0;
     s->resets = 0;
     s->wake_until = 0;
