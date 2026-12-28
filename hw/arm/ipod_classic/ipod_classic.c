@@ -38,6 +38,7 @@
 #include "hw/dma/pl080.h"
 #include "hw/arm/ipod_classic/ipod_classic.h"
 #include "hw/arm/ipod_classic/ipod_classic_clk.h"
+#include "hw/arm/ipod_classic/ipod_classic_audioin.h"
 #include "hw/arm/ipod_classic/ipod_classic_cs42l55.h"
 #include "hw/arm/ipod_classic/ipod_classic_hle_audio.h"
 #include "hw/arm/ipod_classic/ipod_classic_hle_np.h"
@@ -599,6 +600,28 @@ static char *ipod_classic_get_video_status(Object *obj, Error **errp)
     return ipod_classic_vdec_status(nms->vdec);
 }
 
+static char *ipod_classic_get_line_in(Object *obj, Error **errp)
+{
+    return g_strdup(ipod_classic_audioin_get(IPOD_CLASSIC_AUDIOIN_LINE));
+}
+
+static void ipod_classic_set_line_in(Object *obj, const char *value,
+                                     Error **errp)
+{
+    ipod_classic_audioin_set(IPOD_CLASSIC_AUDIOIN_LINE, value, errp);
+}
+
+static char *ipod_classic_get_headset_mic(Object *obj, Error **errp)
+{
+    return g_strdup(ipod_classic_audioin_get(IPOD_CLASSIC_AUDIOIN_HEADSET));
+}
+
+static void ipod_classic_set_headset_mic(Object *obj, const char *value,
+                                         Error **errp)
+{
+    ipod_classic_audioin_set(IPOD_CLASSIC_AUDIOIN_HEADSET, value, errp);
+}
+
 static char *ipod_classic_get_accessory_power(Object *obj, Error **errp)
 {
     IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
@@ -912,6 +935,16 @@ static void ipod_classic_instance_init(Object *obj)
         "The accessory supply (PMU HCLDO): \"on\" or \"off\" and its "
         "voltage in mV.");
 
+    object_property_add_str(obj, "line-in", ipod_classic_get_line_in,
+                            ipod_classic_set_line_in);
+    object_property_set_description(obj, "line-in",
+        "What plays into the dock connector's line-in: silence, "
+        "tone[,hz=N][,db=N][,beat=N][,noise=N], noise[,db=N], "
+        "wav[,db=N][,noise=N],path=FILE or live. Settable while running.");
+    object_property_add_str(obj, "headset-mic", ipod_classic_get_headset_mic,
+                            ipod_classic_set_headset_mic);
+    object_property_set_description(obj, "headset-mic",
+        "What the headphone jack's microphone hears, written like line-in.");
     object_property_add_bool(obj, "tv-cable", ipod_classic_get_tv_cable,
                              ipod_classic_set_tv_cable);
     object_property_set_description(obj, "tv-cable",

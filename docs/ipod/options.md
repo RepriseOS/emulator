@@ -30,6 +30,8 @@ to choose the value at start-up.
 | `accessory-id` | 500000 | the accessory's identify resistor in ohms | `PMUACCESSORY` |
 | `tv-cable` | off | a TV is connected; the firmware does not learn of it, see [TV out](classic-hardware.md#tv-out) | |
 | `hold` | off | Hold switch | |
+| `line-in` | `silence` | what plays into the dock's line-in, see [Audio inputs](#audio-inputs) | |
+| `headset-mic` | `silence` | what the microphone in the headphone jack hears | |
 | `serial-rate` | 57600 | bit rate of the far end of the dock serial line | |
 | `serial-format` | `8N1` | frame format of the far end | |
 | `speed` | 1 | run the timers 1 to 64 times faster | |
@@ -102,9 +104,22 @@ screens. `ipodvm` sets them.
 | Variable | Effect |
 |---|---|
 | `AUDIOWAV=<file>` | record the audio bus to a WAV file |
+| `AUDIOJACKWAV=<file>` | record the headphone output, with the FM radio, to a WAV file |
 | `AUDIOLIVE=1` | play the audio on the host; add `-audio sdl` on macOS or `-audio pa` on Linux |
 | `AUDIOGAIN=<dB>` | gain added to the iPod's volume, at most full scale |
 | `AUDIOGAIN=line` | the fixed level of the dock's line output |
+
+### Audio inputs
+
+`line-in` and `headset-mic` take one of these:
+
+| Value | Sound |
+|---|---|
+| `silence` | nothing |
+| `tone[,hz=1000][,db=-20][,beat=0][,noise=<dB>]` | a sine; `beat` swells it this many times per second |
+| `noise[,db=-30]` | white noise |
+| `wav[,db=0][,noise=<dB>],path=<file>` | a 16-bit PCM WAV file, repeated |
+| `live[,db=0]` | the computer's microphone, with `AUDIOLIVE=1` |
 
 ## Start-up state
 

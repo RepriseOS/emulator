@@ -23,6 +23,22 @@
  *    reaches the firmware at real playback tempo instead of all at once. This is
  *    what makes the Now Playing progress bar advance with the clock.
  *
+ *  - Receiving. While RXCOM's run bit is set, a timer asserts DMAC0's IIS0_RX
+ *    request once per chunk, and each read of RXDB takes the next sample from
+ *    the codec's A/D converter (ipod_classic_cs42l55_adc_frame). The transmitter
+ *    and the receiver share CLKDIV.
+ *
+ *  - The headphone output: the transmitted samples plus the codec's ADC mixer,
+ *    at the codec's headphone gain. It goes to the host's speakers (AUDIOLIVE)
+ *    and to AUDIOJACKWAV=/path.wav. The radio plays through the ADC mixer
+ *    alone, so with the mixer on and the transmitter idle a timer makes the
+ *    frames. The file holds what was heard without the pauses in between, at
+ *    the first frame's sample rate.
+ *
+ * Receive start and stop values and the request line from Rockbox's
+ * firmware/target/arm/s5l8702/pcm-s5l8702.c by Michael Sparmann,
+ * GPL-2.0-or-later.
+ *
  * INSTRUMENTATION: I2STRACE=1 prints every access with its value and guest PC,
  * same pattern as DISPTRACE=1/ATATRACE=1. Independently of the trace, the FIRST
  * non-zero PCM sample of a run is announced on stderr -- that is the event the
@@ -87,13 +103,20 @@ static const char *i2s_reg_name(hwaddr off)
 /* --------------------------------------------------------- WAV capture */
 
 /*
- * One WAV file for the run, opened lazily on the first FIFO write. A file-scope
- * pointer lets the atexit handler patch the RIFF/data sizes back into the
- * header; there is only ever one I2S instance, so a static is enough (same shape
- * as DISPTRACE's atexit totals).
+ * One WAV file per capture point, opened lazily on the first sample. File scope
+ * lets the atexit handler patch the RIFF/data sizes back into the headers;
+ * there is only ever one I2S instance, so statics are enough (same shape as
+ * DISPTRACE's atexit totals).
  */
-static FILE *i2s_wav;
-static uint32_t i2s_wav_data_bytes;
+typedef struct I2SWav {
+    const char *variable;       /* the environment variable with its path */
+    FILE *file;
+    uint32_t data_bytes;
+} I2SWav;
+
+/* AUDIOWAV: the I2S bus, as clocked. AUDIOJACKWAV: the headphone output. */
+static I2SWav i2s_wav = { .variable = "AUDIOWAV" };
+static I2SWav i2s_jack_wav = { .variable = "AUDIOJACKWAV" };
 static bool i2s_wav_announced;
 
 static void i2s_wav_put_le32(uint8_t *p, uint32_t v)
@@ -129,40 +152,47 @@ static uint32_t i2s_wav_rate_from_div(uint32_t clkdiv)
     return best;
 }
 
-static void i2s_wav_close(void)
+static void i2s_wav_close(I2SWav *wav)
 {
     uint8_t hdr[8];
 
-    if (!i2s_wav) {
+    if (!wav->file) {
         return;
     }
     /* Patch RIFF chunk size (+4) and data chunk size (+40). */
-    if (fseek(i2s_wav, 4, SEEK_SET) == 0) {
-        i2s_wav_put_le32(hdr, 36 + i2s_wav_data_bytes);
-        fwrite(hdr, 1, 4, i2s_wav);
+    if (fseek(wav->file, 4, SEEK_SET) == 0) {
+        i2s_wav_put_le32(hdr, 36 + wav->data_bytes);
+        fwrite(hdr, 1, 4, wav->file);
     }
-    if (fseek(i2s_wav, 40, SEEK_SET) == 0) {
-        i2s_wav_put_le32(hdr, i2s_wav_data_bytes);
-        fwrite(hdr, 1, 4, i2s_wav);
+    if (fseek(wav->file, 40, SEEK_SET) == 0) {
+        i2s_wav_put_le32(hdr, wav->data_bytes);
+        fwrite(hdr, 1, 4, wav->file);
     }
-    fclose(i2s_wav);
-    i2s_wav = NULL;
-    fprintf(stderr, "AUDIOWAV: wrote %u PCM bytes (%u stereo frames)\n",
-            i2s_wav_data_bytes, i2s_wav_data_bytes / 4);
+    fclose(wav->file);
+    wav->file = NULL;
+    fprintf(stderr, "%s: wrote %u PCM bytes (%u stereo frames)\n",
+            wav->variable, wav->data_bytes, wav->data_bytes / 4);
 }
 
-static void i2s_wav_open(uint32_t rate)
+static void i2s_wav_close_all(void)
 {
-    const char *path = getenv("AUDIOWAV");
+    i2s_wav_close(&i2s_wav);
+    i2s_wav_close(&i2s_jack_wav);
+}
+
+static void i2s_wav_open(I2SWav *wav, uint32_t rate)
+{
+    static bool at_exit;
+    const char *path = getenv(wav->variable);
     uint8_t h[44];
     uint32_t byte_rate = rate * 2 /*chan*/ * 2 /*bytes*/;
 
     if (!path || !*path) {
         return;
     }
-    i2s_wav = fopen(path, "wb");
-    if (!i2s_wav) {
-        fprintf(stderr, "AUDIOWAV: cannot open %s\n", path);
+    wav->file = fopen(path, "wb");
+    if (!wav->file) {
+        fprintf(stderr, "%s: cannot open %s\n", wav->variable, path);
         return;
     }
     /* Canonical 44-byte PCM WAV header; sizes patched at close. */
@@ -179,11 +209,14 @@ static void i2s_wav_open(uint32_t rate)
     h[34] = 16; h[35] = 0;                  /* bits per sample */
     memcpy(h + 36, "data", 4);
     i2s_wav_put_le32(h + 40, 0);            /* patched */
-    fwrite(h, 1, sizeof(h), i2s_wav);
-    i2s_wav_data_bytes = 0;
-    atexit(i2s_wav_close);
-    fprintf(stderr, "AUDIOWAV: capturing %u Hz 16-bit stereo to %s\n",
-            rate, path);
+    fwrite(h, 1, sizeof(h), wav->file);
+    wav->data_bytes = 0;
+    if (!at_exit) {
+        at_exit = true;
+        atexit(i2s_wav_close_all);
+    }
+    fprintf(stderr, "%s: capturing %u Hz 16-bit stereo to %s\n",
+            wav->variable, rate, path);
 }
 
 /* Append the low `size` bytes of a FIFO write to the WAV, little-endian. */
@@ -194,9 +227,9 @@ static void i2s_wav_sample(IPodClassicI2SState *s, uint64_t value, unsigned size
     if (getenv("AUDIOWAV") == NULL) {
         return;
     }
-    if (!i2s_wav) {
-        i2s_wav_open(i2s_wav_rate_from_div(s->clkdiv));
-        if (!i2s_wav) {
+    if (!i2s_wav.file) {
+        i2s_wav_open(&i2s_wav, i2s_wav_rate_from_div(s->clkdiv));
+        if (!i2s_wav.file) {
             return;
         }
     }
@@ -204,8 +237,8 @@ static void i2s_wav_sample(IPodClassicI2SState *s, uint64_t value, unsigned size
         size = 4;
     }
     i2s_wav_put_le32(b, (uint32_t)value);
-    fwrite(b, 1, size, i2s_wav);
-    i2s_wav_data_bytes += size;
+    fwrite(b, 1, size, i2s_wav.file);
+    i2s_wav.data_bytes += size;
 
     if (!i2s_wav_announced && value != 0) {
         i2s_wav_announced = true;
@@ -416,40 +449,18 @@ static void i2s_live_open(uint32_t rate)
     }
 }
 
-/* Append the low `size` bytes of a FIFO write to the ring, same bytes as the
- * WAV, then push. The voice was already opened at realize. */
-static void i2s_live_sample(IPodClassicI2SState *s, uint64_t value, unsigned size)
+/* Append the low `size` bytes of `value` to the ring, then push. The voice was
+ * already opened at realize. */
+static void i2s_live_sample(uint32_t rate, uint32_t value, unsigned size)
 {
-    uint32_t rate;
-
     if (!i2s_live_on() || !i2s_live.voice) {
         return;
     }
-    rate = i2s_sample_rate(s);
     if (rate != i2s_live.rate) {
         i2s_live_open(rate);          /* retune to the real sample rate */
         if (!i2s_live.voice) {
             return;
         }
-    }
-    if (size > 4) {
-        size = 4;
-    }
-    /*
-     * The codec's headphone amplifier. What comes down the I2S is the same
-     * whatever the volume is set to -- the firmware turns the wheel into two
-     * writes to the CS42L55 -- so this is where the volume bar becomes
-     * audible. Left and right alternate, and tx_samples has already counted
-     * this one. The WAV capture stays as clocked: it records the bus, not the
-     * jack.
-     */
-    if (size == 2) {
-        int32_t v = (int16_t)value;
-
-        v = (int32_t)(((int64_t)v *
-             ipod_classic_cs42l55_hp_gain_q15((int)((s->tx_samples - 1) & 1)))
-             >> 15);
-        value = (uint16_t)v;
     }
     for (unsigned i = 0; i < size; i++) {
         if (i2s_live_used() < sizeof(i2s_live.buf)) {
@@ -479,6 +490,129 @@ static void i2s_live_sample(IPodClassicI2SState *s, uint64_t value, unsigned siz
     }
 }
 
+/* ------------------------------------------------------ headphone output */
+
+static bool i2s_jack_wav_on(void)
+{
+    static int on = -1;
+
+    if (on < 0) {
+        const char *e = getenv("AUDIOJACKWAV");
+        on = e && *e;
+    }
+    return on;
+}
+
+/*
+ * Append to AUDIOJACKWAV. Its rate is the first frame's; a stream at another
+ * rate gets frames repeated or dropped, so that its pitch stays right.
+ */
+static void i2s_jack_wav_frame(uint32_t clkdiv, const int16_t frame[2])
+{
+    static uint32_t wav_rate, owed;
+    uint32_t rate = i2s_wav_rate_from_div(clkdiv);
+    uint8_t b[4];
+
+    if (!i2s_jack_wav.file) {
+        i2s_wav_open(&i2s_jack_wav, rate);
+        if (!i2s_jack_wav.file) {
+            return;
+        }
+        wav_rate = rate;
+    }
+    i2s_wav_put_le32(b, (uint16_t)frame[0] | (uint32_t)(uint16_t)frame[1] << 16);
+    for (owed += wav_rate; owed >= rate; owed -= rate) {
+        fwrite(b, 1, 4, i2s_jack_wav.file);
+        i2s_jack_wav.data_bytes += 4;
+    }
+}
+
+/*
+ * One 16-bit sample for channel `ch`, before the codec's headphone amplifier.
+ * What comes down the I2S is the same whatever the volume is set to -- the
+ * firmware turns the wheel into two writes to the CS42L55 -- so this is where
+ * the volume bar becomes audible.
+ */
+static void i2s_jack_sample(IPodClassicI2SState *s, int32_t v, int ch)
+{
+    static int16_t frame[2];
+
+    v = MAX(INT16_MIN, MIN(INT16_MAX, v));
+    v = (v * (int64_t)ipod_classic_cs42l55_hp_gain_q15(ch)) >> 15;
+    i2s_live_sample(i2s_sample_rate(s), (uint16_t)v, 2);
+    frame[ch] = v;
+    if (ch == 1 && i2s_jack_wav_on()) {
+        i2s_jack_wav_frame(s->clkdiv, frame);
+    }
+}
+
+/* A FIFO write on its way to the headphones. AUDIOWAV records the bus instead. */
+static void i2s_jack_tx(IPodClassicI2SState *s, uint64_t value, unsigned size)
+{
+    int ch = (s->tx_samples - 1) & 1;   /* tx_samples has counted this one */
+
+    if (!i2s_live_on() && !i2s_jack_wav_on()) {
+        return;
+    }
+    if (size != 2) {
+        i2s_live_sample(i2s_sample_rate(s), value, MIN(size, 4));
+        return;
+    }
+    if (ch == 0) {
+        if (ipod_classic_cs42l55_monitor_on()) {
+            ipod_classic_cs42l55_monitor_frame(i2s_sample_rate(s),
+                                               s->monitor_mix);
+            s->monitor_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        } else {
+            s->monitor_mix[0] = s->monitor_mix[1] = 0;
+        }
+    }
+    i2s_jack_sample(s, (int16_t)value + s->monitor_mix[ch], ch);
+}
+
+/*
+ * The ADC mixer without a transmitter to carry it. Frames are made for the
+ * time since the last one, up to I2S_MONITOR_TX_GAP late, so that a playing
+ * transmitter's own bursts are not taken for silence.
+ */
+#define I2S_MONITOR_NS      (5 * 1000 * 1000LL)
+#define I2S_MONITOR_TX_GAP  (60 * 1000 * 1000LL)
+
+static void i2s_monitor_tick(void *opaque)
+{
+    IPodClassicI2SState *s = opaque;
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    int64_t frame_ns = NANOSECONDS_PER_SECOND / i2s_sample_rate(s);
+    int64_t due = now - (s->tx_running ? I2S_MONITOR_TX_GAP : 0);
+    int32_t mix[2];
+
+    if (!ipod_classic_cs42l55_monitor_on()) {
+        return;
+    }
+    if (now - s->monitor_ns > NANOSECONDS_PER_SECOND) {
+        s->monitor_ns = now;            /* a stalled host, a paused VM */
+    }
+    for (; s->monitor_ns + frame_ns <= due; s->monitor_ns += frame_ns) {
+        ipod_classic_cs42l55_monitor_frame(i2s_sample_rate(s), mix);
+        i2s_jack_sample(s, mix[0], 0);
+        i2s_jack_sample(s, mix[1], 1);
+    }
+    timer_mod(s->monitor_timer, now + I2S_MONITOR_NS);
+}
+
+static void i2s_monitor_changed(void *opaque)
+{
+    IPodClassicI2SState *s = opaque;
+
+    if (ipod_classic_cs42l55_monitor_on() &&
+        (i2s_live_on() || i2s_jack_wav_on())) {
+        s->monitor_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        timer_mod(s->monitor_timer, s->monitor_ns + I2S_MONITOR_NS);
+    } else {
+        timer_del(s->monitor_timer);
+    }
+}
+
 /*
  * One drain tick: let DMAC0 hand over one chunk to the FIFO, then schedule the
  * next tick after the wall-clock time that chunk represents at the sample rate.
@@ -486,6 +620,13 @@ static void i2s_live_sample(IPodClassicI2SState *s, uint64_t value, unsigned siz
  * cadence self-correcting regardless of the chunk size the firmware chose.
  */
 #define I2S_PACE_MAX_LAG (20 * 1000 * 1000LL)   /* 20 ms */
+
+/* The time `moved` 16-bit stereo samples take, or a 2 ms poll for none. */
+static int64_t i2s_chunk_ns(uint64_t moved, uint32_t rate)
+{
+    return moved < 2 ? 2000000 :
+           MAX(1000, (int64_t)(moved / 2 * 1000000000ULL / rate));
+}
 
 static void ipod_classic_i2s_drain(void *opaque)
 {
@@ -526,17 +667,8 @@ static void ipod_classic_i2s_drain(void *opaque)
     ipod_classic_hle_audio_commit((uint32_t)moved);
 
     rate = i2s_sample_rate(s);
-    if (moved >= 2) {
-        /* stereo: two 16-bit samples per frame */
-        uint64_t frames = moved / 2;
-        delay_ns = (int64_t)(frames * 1000000000ULL / rate);
-        if (delay_ns < 1000) {
-            delay_ns = 1000;
-        }
-    } else {
-        /* Nothing moved: channel not enabled yet or drained. Poll again soon. */
-        delay_ns = 2000000;   /* 2 ms */
-    }
+    /* Nothing moved: channel not enabled yet or drained. Poll again soon. */
+    delay_ns = i2s_chunk_ns(moved, rate);
     if (moved > 0 && i2s_trace_on()) {
         fprintf(stderr, "I2STRACE drain: chunk %" PRIu64 " samples "
                 "(%u Hz) -> next tick in %" PRId64 " us\n",
@@ -557,6 +689,50 @@ static void ipod_classic_i2s_drain(void *opaque)
         s->next_tick_ns = now + delay_ns;
     }
     timer_mod(s->drain_timer, s->next_tick_ns);
+}
+
+/* One receive tick: let DMAC0 take one chunk of samples, then wait for as long
+ * as they take to arrive. Deadlines chain as in the drain above. */
+static void i2s_rx_tick(void *opaque)
+{
+    IPodClassicI2SState *s = opaque;
+    uint64_t before = s->rx_samples, moved;
+    int64_t delay_ns, now;
+
+    if (!s->rx_running || !s->dmac0) {
+        return;
+    }
+    pl080_pace_request(s->dmac0, S5L8702_I2S_DMA_IIS0_RX);
+    moved = s->rx_samples - before;
+    delay_ns = i2s_chunk_ns(moved, i2s_sample_rate(s));
+    if (moved > 0 && i2s_trace_on()) {
+        fprintf(stderr, "I2STRACE receive: chunk %" PRIu64 " samples "
+                "(%u Hz) -> next tick in %" PRId64 " us\n",
+                moved, i2s_sample_rate(s), delay_ns / 1000);
+    }
+    now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    if (moved >= 2 && now - s->rx_next_ns <= I2S_PACE_MAX_LAG) {
+        s->rx_next_ns += delay_ns;
+    } else {
+        s->rx_next_ns = now + delay_ns;
+    }
+    timer_mod(s->rx_timer, s->rx_next_ns);
+}
+
+/* The next 16-bit sample from the A/D converter, left first. */
+static uint16_t i2s_rx_sample(IPodClassicI2SState *s)
+{
+    int ch = s->rx_right;
+
+    if (!s->rx_running) {
+        return 0;
+    }
+    if (ch == 0) {
+        ipod_classic_cs42l55_adc_frame(i2s_sample_rate(s), s->rx_frame);
+    }
+    s->rx_right = !s->rx_right;
+    s->rx_samples++;
+    return s->rx_frame[ch];
 }
 
 static void i2s_pace_arm(IPodClassicI2SState *s)
@@ -585,6 +761,10 @@ void ipod_classic_i2s_set_dmac0(IPodClassicI2SState *s, PL080State *dmac0)
      */
     if (dmac0 && i2s_pace_on()) {
         pl080_set_paced_line(dmac0, S5L8702_I2S_DMA_IIS0_TX, true);
+    }
+    /* Receiving always waits for the samples to arrive. */
+    if (dmac0) {
+        pl080_set_paced_line(dmac0, S5L8702_I2S_DMA_IIS0_RX, true);
     }
 }
 
@@ -623,7 +803,12 @@ static uint64_t ipod_classic_i2s_read(void *opaque, hwaddr offset,
     case S5L8702_I2S_TXCOM:  val = s->txcom;  break;
     case S5L8702_I2S_RXCON:  val = s->rxcon;  break;
     case S5L8702_I2S_RXCOM:  val = s->rxcom;  break;
-    case S5L8702_I2S_RXDB:   val = s->rxdb;   break;
+    case S5L8702_I2S_RXDB:
+        val = i2s_rx_sample(s);
+        if (size == 4) {
+            val |= (uint32_t)i2s_rx_sample(s) << 16;
+        }
+        break;
     case S5L8702_I2S_CLKDIV: val = s->clkdiv; break;
     case S5L8702_I2S_STATUS:
         /*
@@ -643,7 +828,7 @@ static uint64_t ipod_classic_i2s_read(void *opaque, hwaddr offset,
     if (i2s_count_on()) {
         i2s_count_hit(offset, "rd", val);
     }
-    if (i2s_trace_on()) {
+    if (i2s_trace_on() && offset != S5L8702_I2S_RXDB) {
         fprintf(stderr, "I2STRACE rd +0x%02" HWADDR_PRIx " -> 0x%08x  %-7s "
                 "pc~0x%08x\n", offset, val, i2s_reg_name(offset),
                 i2s_trace_pc());
@@ -683,13 +868,25 @@ static void ipod_classic_i2s_write(void *opaque, hwaddr offset,
         break;
     }
     case S5L8702_I2S_RXCON:  s->rxcon = value;  break;
-    case S5L8702_I2S_RXCOM:  s->rxcom = value;  break;
+    case S5L8702_I2S_RXCOM: {
+        bool was_running = s->rx_running;
+        s->rxcom = value;
+        s->rx_running = (value & S5L8702_I2S_RXCOM_RUN) != 0;
+        if (s->rx_running && !was_running) {
+            s->rx_right = false;
+            s->rx_next_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 100000;
+            timer_mod(s->rx_timer, s->rx_next_ns);
+        } else if (!s->rx_running) {
+            timer_del(s->rx_timer);
+        }
+        break;
+    }
     case S5L8702_I2S_CLKDIV: s->clkdiv = value; break;
     case S5L8702_I2S_TXDB0:
         /* A PCM sample from the DMA (or the CPU). Clock it out. */
         s->tx_samples++;
         i2s_wav_sample(s, value, size);
-        i2s_live_sample(s, value, size);
+        i2s_jack_tx(s, value, size);
         break;
     default:
         break;
@@ -723,13 +920,17 @@ static void ipod_classic_i2s_reset(DeviceState *dev)
     s->txcom = 0;
     s->rxcon = 0;
     s->rxcom = 0;
-    s->rxdb = 0;
     s->clkdiv = 0;
     s->tx_running = false;
     s->tx_samples = 0;
     if (s->drain_timer) {
         timer_del(s->drain_timer);
     }
+    s->rx_running = false;
+    s->rx_right = false;
+    s->rx_samples = 0;
+    timer_del(s->rx_timer);
+    timer_del(s->monitor_timer);
     /* Silence the live-audio voice on reset and re-arm priming; the cushion
      * rebuilds from the next PCM samples. */
     if (i2s_live.voice) {
@@ -751,6 +952,9 @@ static void ipod_classic_i2s_realize(DeviceState *dev, Error **errp)
 
     s->drain_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
                                   ipod_classic_i2s_drain, s);
+    s->rx_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, i2s_rx_tick, s);
+    s->monitor_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, i2s_monitor_tick, s);
+    ipod_classic_cs42l55_set_monitor_notify(i2s_monitor_changed, s);
 
     /*
      * Open the live-audio voice HERE, at realize, before the VM starts running,
@@ -762,19 +966,39 @@ static void ipod_classic_i2s_realize(DeviceState *dev, Error **errp)
     i2s_live_open(I2S_LIVE_DEFAULT_RATE);
 }
 
+/* The timers restart from now. A codec loaded later calls back on its own. */
+static int i2s_post_load(void *opaque, int version_id)
+{
+    IPodClassicI2SState *s = opaque;
+
+    if (version_id < 2) {
+        s->rx_running = (s->rxcom & S5L8702_I2S_RXCOM_RUN) != 0;
+    }
+    if (s->rx_running) {
+        s->rx_next_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 100000;
+        timer_mod(s->rx_timer, s->rx_next_ns);
+    }
+    i2s_monitor_changed(s);
+    return 0;
+}
+
 static const VMStateDescription vmstate_ipod_classic_i2s = {
     .name = TYPE_IPOD_CLASSIC_I2S,
-    .version_id = 1,
+    .version_id = 2,
     .minimum_version_id = 1,
+    .post_load = i2s_post_load,
     .fields = (VMStateField[]) {
         VMSTATE_UINT32(clkcon, IPodClassicI2SState),
         VMSTATE_UINT32(txcon, IPodClassicI2SState),
         VMSTATE_UINT32(txcom, IPodClassicI2SState),
         VMSTATE_UINT32(rxcon, IPodClassicI2SState),
         VMSTATE_UINT32(rxcom, IPodClassicI2SState),
-        VMSTATE_UINT32(rxdb, IPodClassicI2SState),
+        VMSTATE_UNUSED_V(1, 4),
         VMSTATE_UINT32(clkdiv, IPodClassicI2SState),
         VMSTATE_BOOL(tx_running, IPodClassicI2SState),
+        VMSTATE_BOOL_V(rx_running, IPodClassicI2SState, 2),
+        VMSTATE_BOOL_V(rx_right, IPodClassicI2SState, 2),
+        VMSTATE_INT16_ARRAY_V(rx_frame, IPodClassicI2SState, 2, 2),
         VMSTATE_END_OF_LIST()
     },
 };
@@ -783,7 +1007,7 @@ static void ipod_classic_i2s_class_init(ObjectClass *klass, void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
 
-    dc->desc = "S5L8702 I2S transmitter";
+    dc->desc = "S5L8702 I2S transmitter and receiver";
     dc->realize = ipod_classic_i2s_realize;
     dc->reset = ipod_classic_i2s_reset;
     dc->vmsd = &vmstate_ipod_classic_i2s;
