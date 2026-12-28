@@ -400,8 +400,9 @@ def main():
                    help='0x120-byte SysInfo block the machine hands the OS instead of its '
                         'default (region flags are the word at 0x94)')
     p.add_argument('--drive', choices=sorted(core.DRIVES),
-                   help='report a Toshiba hard disk or an iFlash adapter and answer at its '
-                        'speed (default: no rotation rate, host speed)')
+                   help='report a Toshiba hard disk, an iFlash adapter or the CE-ATA '
+                        'disk of the thick 2007 iPod and answer at its speed (default: no '
+                        'rotation rate, host speed)')
     p.add_argument('--cpu', choices=core.CPU,
                    help='ipod: run guest code as fast as an iPod classic, with its clock '
                         'changes and caches modelled (default: host speed)')

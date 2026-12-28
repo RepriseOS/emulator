@@ -30,13 +30,18 @@ Third-party work included or built upon:
   Electronics, contributed by Kirill Batuzov, received through qemu-ios.
 - Rockbox (https://www.rockbox.org): register maps, driver behaviour and boot
   steps of both iPods. The device models name the files and their authors.
+  The CE-ATA disk (hw/arm/ipod_classic/ipod_classic_sdci.c) is based on its
+  register map by Marcoen Hirschberg and Bart van Adrichem and its disk driver
+  by Dave Chapman, Michael Sparmann and Solomon Peachy.
   No Rockbox code is compiled into QEMU. Some comments quote single lines,
   and tools/ipod_classic/tests/timer_audit.c adapts one function.
   GPL-2.0-or-later.
 - OpenMoko's pcf50606.h: register bits of the iPod Video's power chip.
 - emCORE by TheSeven, benedikt93 and Farthen
   (https://github.com/freemyipod/freemyipod): one function in
-  tools/ipod_classic/emcore_s5l8702.py and the USB protocol it speaks.
+  tools/ipod_classic/emcore_s5l8702.py and the USB protocol it speaks. The
+  MMC command and status numbers of the CE-ATA disk come from its
+  mmcdefs-target.h by TheSeven, received through Rockbox.
   GPL-2.0-or-later.
 - iPodLinux ipodloader2: where the iPod Video keeps its SysInfo block. GPL-2.0.
 - Linux, drivers/media/platform/s5p-tv: register bits of Samsung's later TV

@@ -368,6 +368,27 @@ static void ipod_classic_set_bootrom_path(Object *obj, const char *value,
     g_strlcpy(nms->bootrom_path, value, sizeof(nms->bootrom_path));
 }
 
+static char *ipod_classic_get_storage(Object *obj, Error **errp)
+{
+    return g_strdup(IPOD_CLASSIC_MACHINE(obj)->ce_ata ? "ce-ata" : "ata");
+}
+
+static void ipod_classic_set_storage(Object *obj, const char *value,
+                                     Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    if (nms->ata) {
+        error_setg(errp, "storage can only be set at start-up");
+    } else if (!strcmp(value, "ata")) {
+        nms->ce_ata = false;
+    } else if (!strcmp(value, "ce-ata")) {
+        nms->ce_ata = true;
+    } else {
+        error_setg(errp, "storage must be ata or ce-ata, not \"%s\"", value);
+    }
+}
+
 static char *ipod_classic_get_usb_host(Object *obj, Error **errp)
 {
     return g_strdup(IPOD_CLASSIC_MACHINE(obj)->usb_host);
@@ -949,6 +970,12 @@ static void ipod_classic_instance_init(Object *obj)
         "the OS instead of the synthesised 6G one. Firmware 2.0.x needs a "
         "hardware id of 0x00130300 or later");
 
+    object_property_add_str(obj, "storage", ipod_classic_get_storage,
+                            ipod_classic_set_storage);
+    object_property_set_description(obj, "storage",
+        "The bus the disk is on: ata, or ce-ata for the drive of the thick "
+        "2007 iPod classic");
+
     object_property_add_str(obj, "usb-host", ipod_classic_get_usb_host,
                             ipod_classic_set_usb_host);
     object_property_set_description(obj, "usb-host",
@@ -1219,7 +1246,6 @@ ipod_classic_unimplemented[] = {
     { "s5l8702.usb-hc",   USB_HC_MEM_BASE,   0x100000 },
     { "s5l8702.usb-fc",   USB_FC_MEM_BASE,   0x100000 },
     { "s5l8702.ata-unk",  ATA_UNK_MEM_BASE,  0x100000 },
-    { "s5l8702.sdci",     SDCI_MEM_BASE,     0x100000 },
     { "s5l8702.aes",      AES_MEM_BASE,      0x100000 },
     { "s5l8702.adm-sfr",  ADM_SFR_MEM_BASE,  0x100000 },
     { "s5l8702.fmc",      FMC_MEM_BASE,      0x100000 },
@@ -1500,7 +1526,8 @@ static void ipod_classic_machine_init(MachineState *machine)
                                                     S5L8702_MIKEY_I2C_ADDR));
 
     /*
-     * The disk. -drive if=ide,file=... attaches one; with none the controller
+     * The disk. -drive if=ide,file=... attaches one, to this controller or,
+     * with storage=ce-ata, to SDCI below. With none the controller
      * still answers, which is what lets the retailOS find out there is no
      * disk instead of spinning on ATA_PIO_READY for ever.
      */
@@ -1512,7 +1539,20 @@ static void ipod_classic_machine_init(MachineState *machine)
     sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, ATA_MEM_BASE);
     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
                        s5l8702_get_irq(nms, S5L8702_ATA_IRQ));
-    ipod_classic_ata_init_drive(dev, drive_get(IF_IDE, 0, 0));
+    if (!nms->ce_ata) {
+        ipod_classic_ata_init_drive(dev, drive_get(IF_IDE, 0, 0));
+    }
+
+    dev = qdev_new(TYPE_IPOD_CLASSIC_SDCI);
+    nms->sdci = IPOD_CLASSIC_SDCI(dev);
+    nms->sdci->timing.time_scale = &nms->timer->time_scale;
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, SDCI_MEM_BASE);
+    sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0,
+                       s5l8702_get_irq(nms, S5L8702_MMC_IRQ));
+    if (nms->ce_ata) {
+        ipod_classic_sdci_init_drive(dev, drive_get(IF_IDE, 0, 0));
+    }
 
     /*
      * The LCD command port. Both drivers we have spin on its status bits with
@@ -1622,6 +1662,7 @@ static void ipod_classic_machine_init(MachineState *machine)
      */
     dev = qdev_new(TYPE_IPOD_CLASSIC_GPIO);
     qdev_prop_set_bit(dev, "media-present", drive_get(IF_IDE, 0, 0) != NULL);
+    qdev_prop_set_bit(dev, "ce-ata", nms->ce_ata);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, GPIO_MEM_BASE);
     gpio = dev;

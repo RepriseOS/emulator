@@ -227,17 +227,22 @@ static void ipod_classic_gpio_reset(DeviceState *dev)
     memset(s->pdat, 0, sizeof(s->pdat));
 
     /*
-     * The one modelled input: the headphone jack's detect line, see
-     * ipod_classic_gpio.h.
+     * Pin 86, the headphone jack's detect line, and pin 89, the bus of the
+     * disk. See ipod_classic_gpio.h.
      */
     timer_del(s->jack_timer);
     gpio_set_jack(s, s->media_present && !s->jack_empty);
+    if (s->ce_ata) {
+        s->pdat[S5L8702_GPIO_PIN_CE_ATA / 8] |=
+            1u << (S5L8702_GPIO_PIN_CE_ATA % 8);
+    }
     gpio_update_wheel_lines(s);
 }
 
 static Property ipod_classic_gpio_props[] = {
     DEFINE_PROP_BOOL("media-present", IPodClassicGPIOState, media_present,
                      false),
+    DEFINE_PROP_BOOL("ce-ata", IPodClassicGPIOState, ce_ata, false),
     DEFINE_PROP_END_OF_LIST(),
 };
 

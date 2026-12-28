@@ -85,10 +85,10 @@ TOOLS = [
                         'description': 'plug in before the iPod starts'},
           'battery': {'type': 'integer', 'minimum': 0, 'maximum': 1023,
                       'description': 'raw battery reading (default 844); see vm_battery'},
-          'drive': {'type': 'string', 'enum': ['hdd', 'flash'],
-                    'description': 'report a Toshiba hard disk or an iFlash adapter and '
-                    'answer at its speed: seek, spin-up, transfer rate (default: no '
-                    'rotation rate, host speed)'},
+          'drive': {'type': 'string', 'enum': list(core.DRIVES),
+                    'description': 'report a Toshiba hard disk, an iFlash adapter or the '
+                    'CE-ATA disk of the thick 2007 iPod and answer at its speed: '
+                    'seek, spin-up, transfer rate (default: no rotation rate, host speed)'},
           'cpu': {'type': 'string', 'enum': list(core.CPU),
                   'description': 'ipod: run guest code as fast as an iPod classic, with '
                   'its clock changes and caches modelled (default: host speed)'},

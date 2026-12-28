@@ -30,6 +30,7 @@ engine. Their registers come from Apple's firmware.
 | `0x38500000` | SM1 audio engine | 18 | `ipod_classic_sm1.c` |
 | `0x38700000` | ATA controller | 29 | `ipod_classic_ata.c`, `ipod_classic_disk_timing.c` |
 | `0x38900000` | display pipe: layers, gamma, colour | | `ipod_classic_disp.c` |
+| `0x38B00000` | SDCI: the CE-ATA disk | 44 | `ipod_classic_sdci.c`, `ipod_classic_disk_timing.c` |
 | `0x38E00000`, `0x38E01000` | interrupt controllers, PL192 | | `hw/intc/pl192.c` |
 | `0x38E02000` | edge interrupts of the video decoders | | `ipod_classic_vdec.c` |
 | `0x39100000`, `0x39200000`, `0x39300000` | TV out: scaler, mixer, encoder | 30 | `ipod_classic_tvout.c` |
@@ -64,7 +65,6 @@ names come from Rockbox and the freemyipod wiki.
 |---|---|
 | `0x38100000` | memory interface |
 | `0x38A00000`, `0x38A02000` | NAND controller and its error correction |
-| `0x38B00000` | SD and CE-ATA |
 | `0x38C00000` | AES |
 | `0x39000000`, `0x3F000000` | CalmADM2E audio DSP |
 | `0x3C300000`, `0x3CE00000`, `0x3D200000` | SPI 0, 1 and 2 |
