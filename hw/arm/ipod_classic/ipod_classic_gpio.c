@@ -23,6 +23,7 @@
 #include "qemu/osdep.h"
 #include "qemu/log.h"
 #include "qemu/module.h"
+#include "qemu/timer.h"
 #include "hw/irq.h"
 #include "hw/qdev-properties.h"
 #include "migration/vmstate.h"
@@ -174,6 +175,35 @@ static const MemoryRegionOps ipod_classic_gpio_ops = {
     .valid.max_access_size = 4,
 };
 
+/*
+ * How long the jack stays empty while its plug is swapped. HPhoneDetTask
+ * announces a change once the pin has been still for a second.
+ */
+#define GPIO_JACK_EMPTY_NS  (2500 * 1000 * 1000LL)
+
+static void gpio_set_jack(IPodClassicGPIOState *s, bool occupied)
+{
+    uint32_t bit = 1u << (S5L8702_GPIO_PIN_MEDIA % 8);
+    uint32_t *pdat = &s->pdat[S5L8702_GPIO_PIN_MEDIA / 8];
+
+    *pdat = occupied ? *pdat | bit : *pdat & ~bit;
+    qemu_set_irq(s->jack, occupied);
+}
+
+static void gpio_jack_back(void *opaque)
+{
+    IPodClassicGPIOState *s = opaque;
+
+    gpio_set_jack(s, s->media_present);
+}
+
+void ipod_classic_gpio_replug_jack(IPodClassicGPIOState *s)
+{
+    gpio_set_jack(s, false);
+    timer_mod(s->jack_timer,
+              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + GPIO_JACK_EMPTY_NS);
+}
+
 static void ipod_classic_gpio_reset(DeviceState *dev)
 {
     IPodClassicGPIOState *s = IPOD_CLASSIC_GPIO(dev);
@@ -188,12 +218,10 @@ static void ipod_classic_gpio_reset(DeviceState *dev)
      * The one modelled input. CONVENIENCE VALUE, and it is the point of this
      * device: 0x080aeca4 reads pin 86 to decide "mount" against "no media", so
      * with a drive attached it has to be 1 or the user interface never starts.
-     * What the pin is actually wired to on the real board is UNDETERMINED.
+     * It is the headphone jack's detect line; see ipod_classic_gpio.h.
      */
-    if (s->media_present) {
-        s->pdat[S5L8702_GPIO_PIN_MEDIA / 8] |=
-            1u << (S5L8702_GPIO_PIN_MEDIA % 8);
-    }
+    timer_del(s->jack_timer);
+    gpio_set_jack(s, s->media_present);
     gpio_update_wheel_lines(s);
 }
 
@@ -211,6 +239,8 @@ static void ipod_classic_gpio_realize(DeviceState *dev, Error **errp)
                           TYPE_IPOD_CLASSIC_GPIO, S5L8702_GPIO_MEM_SIZE);
     sysbus_init_mmio(SYS_BUS_DEVICE(dev), &s->iomem);
     qdev_init_gpio_out_named(dev, &s->wheel_lines, "wheel-lines", 1);
+    qdev_init_gpio_out_named(dev, &s->jack, "jack", 1);
+    s->jack_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, gpio_jack_back, s);
 }
 
 static int gpio_post_load(void *opaque, int version_id)
@@ -221,7 +251,7 @@ static int gpio_post_load(void *opaque, int version_id)
 
 static const VMStateDescription vmstate_ipod_classic_gpio = {
     .name = TYPE_IPOD_CLASSIC_GPIO,
-    .version_id = 1,
+    .version_id = 2,
     .minimum_version_id = 1,
     .post_load = gpio_post_load,
     .fields = (VMStateField[]) {
@@ -230,6 +260,7 @@ static const VMStateDescription vmstate_ipod_classic_gpio = {
         VMSTATE_UINT32_ARRAY(puna, IPodClassicGPIOState, S5L8702_GPIO_GROUPS),
         VMSTATE_UINT32_ARRAY(punb, IPodClassicGPIOState, S5L8702_GPIO_GROUPS),
         VMSTATE_UINT32_ARRAY(punc, IPodClassicGPIOState, S5L8702_GPIO_GROUPS),
+        VMSTATE_TIMER_PTR_V(jack_timer, IPodClassicGPIOState, 2),
         VMSTATE_END_OF_LIST()
     },
 };

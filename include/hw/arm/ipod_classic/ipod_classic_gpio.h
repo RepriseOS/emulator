@@ -43,11 +43,12 @@
  * dropped. The boot still parks in "while (!ready) wait();" at 0x081228c4 and
  * still screendumps 0 lit pixels.
  *
- * What pin 86 is CALLED is UNDETERMINED: Rockbox does not name it and no
- * datasheet we have covers it. What it DOES in Apple's firmware is verified
- * above, so this model drives it from the one fact it can defend -- whether a
- * drive is attached to the ATA controller. With no -drive it reads 0 and the
- * machine behaves exactly as it did before this device existed.
+ * Pin 86 is the headphone jack's detect line, high while something is in it:
+ * 2.0.5's TopPlugTask installs an EIC interrupt on it (0x081e427c, 0x08130718)
+ * and HPhoneDetTask (0x08389e8c) announces its changes. The model keeps it high
+ * whenever a drive is attached, so the iPod always has headphones in, and pulls
+ * it low for a moment when a headset goes in or out. With no -drive it reads 0
+ * and the machine behaves exactly as it did before this device existed.
  *
  * Every other pin reads 0, which is also exactly what the unimplemented device
  * did. Two are worth naming because the firmware reads them:
@@ -129,6 +130,12 @@ struct IPodClassicGPIOState {
 
     /* High while E2 and E4 are click wheel lines; see the note above. */
     qemu_irq wheel_lines;
+    /* Pin 86 again, for the EIC. */
+    qemu_irq jack;
+    QEMUTimer *jack_timer;
 };
+
+/* Something else goes into the headphone jack: pin 86 drops for a moment. */
+void ipod_classic_gpio_replug_jack(IPodClassicGPIOState *s);
 
 #endif /* HW_ARM_IPOD_CLASSIC_GPIO_H */
