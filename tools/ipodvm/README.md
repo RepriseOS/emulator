@@ -214,6 +214,25 @@ with `--title`. Cmd+S in the window saves the screen as
 title; this is separate from `shot` and the run's `shots/`. `--headless` runs
 without a window.
 
+## TV cable
+
+`tv plug [--type composite|s-video|component]`, `tv unplug` and `tv status` are
+a TV cable on the dock connector. Set TV Out to On in the iPod's Videos or
+Photos settings, then start a video or a slideshow. A second window opens with
+the TV picture. It closes when TV out stops or the cable is pulled. Closing the
+window yourself hides it until TV out starts again. `shot --tv` saves the
+picture, also with `--headless`. `tv status` shows the signal and the layers.
+TV Signal sets NTSC or PAL. TV Screen sets 4:3 or 16:9 for videos.
+
+`tv plug` works with firmware 2.0.5 and RepriseOS. A real cable proves itself
+with Apple's accessory authentication, which the emulator cannot do. `tv plug`
+sets the firmware's "cable accepted" flag in memory instead, so a test covers
+the picture and not the cable check. A new launch starts without a cable. A TV
+cable and a serial accessory cannot be in the dock together.
+
+`TVTRACE=1` logs the TV registers. [TV out](../../docs/ipod/classic-hardware.md#tv-out)
+describes the hardware and what the picture leaves out.
+
 ## Reading the screen
 
 `screen` returns the title, the visible rows (label, value such as `Off`,
@@ -270,11 +289,12 @@ edge (shown for about two seconds after scrolling).
 | `select`, `menu` | sample the screen for 1.5 s to find areas that animate on their own, press, and verify the frame changed outside them; if not, run the guest up to `--settle` s (default 25) more, then wheel-touch and retry only if the touch left the frame unchanged |
 | `wait --until change\|stable\|asleep` | run the guest until the frame differs from the start, two polls match, or the firmware is in standby (at `--speed`, default 16 for `asleep`) |
 | `run [N] [--speed F]`, `pause` | resume (for N seconds, then pause) or pause |
-| `shot [FILE]` | screenshot (default: next file in `shots/`) |
+| `shot [FILE] [--tv]` | screenshot of the LCD or the TV (default: next file in `shots/`) |
 | `status` | run state, standby, PC/LR, title, firmware, profiler, power, speed, hold |
 | `power adapter\|usb\|battery` | change the external power the PMU reports while running |
 | `hold on\|off` | move the Hold switch while running (`on` = locked) |
 | `serial plug\|unplug\|status` | plug in or pull a dock serial accessory; `plug` takes the far end's `--rate`, `--format`, `--id` |
+| `tv plug\|unplug\|status` | connect or pull a TV cable; `plug` takes `--type composite\|s-video\|component` |
 | `speed N` | run guest time N times faster (1–64) while running |
 | `hmp LINE…` | raw HMP command, e.g. `hmp info registers` |
 | `list`, `quit` | list VMs under `/tmp/ipodvm`; stop one |
@@ -367,7 +387,7 @@ claude mcp add ipodvm -- python3 /path/to/emulator/tools/ipodvm/mcp_server.py
 
 Tools: `disk_prepare`, `vm_launch` (`repo` names the firmware repository;
 relative paths resolve against it),
-`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
+`vm_list`, `vm_status`, `vm_power`, `vm_usb`, `vm_serial`, `vm_tv`, `vm_hold`, `vm_speed`, `vm_quit`, `vm_run`, `vm_pause`, `vm_prune`, `screen`, `goto`,
 `press`, `select`, `menu`, `screenshot`, `wait`, `profile_keys`,
 `profile_dump`, `profile_control`, `hmp`, and the debugging tools `mem_read`,
 `mem_write`, `debug_break`, `debug_step` and `reg_write`. Results are JSON text; pass

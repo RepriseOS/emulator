@@ -133,6 +133,16 @@ TOOLS = [
           'id': {'type': 'integer', 'minimum': 0,
                  'description': 'identify resistor in ohms'}},
          ['action']),
+    tool('vm_tv', 'TV cable on the dock connector of a running VM (firmware 2.0.5). plug: the '
+         'firmware takes a TV cable as connected; TV out starts with a video or slideshow '
+         'when its TV Out setting is On, and a TV window opens unless the VM is headless. '
+         'unplug takes it out. status returns cable, signal and layers. screenshot with tv '
+         'returns the picture.',
+         {'name': NAME,
+          'action': {'type': 'string', 'enum': ['plug', 'unplug', 'status']},
+          'type': {'type': 'string', 'enum': list(core.TV_SIGNALS),
+                   'description': 'plug: default composite'}},
+         ['action']),
     tool('vm_hold', 'Move the Hold switch on a running VM, as a PMU hold event: the '
          'firmware re-reads the switch at once. true locks (wheel and button input is '
          'dropped), false unlocks. VMs start unlocked.',
@@ -186,7 +196,9 @@ TOOLS = [
     tool('menu', 'Press Menu and verify the screen changed outside areas that animate on their own '
          '(marquees, captions; listed in `animated`), retrying safely if dropped.',
          {'name': NAME, 'region': REGION, 'image': IMAGE, 'pause': PAUSE}),
-    tool('screenshot', 'Return the current screen as an image.', {'name': NAME}),
+    tool('screenshot', 'Return the current screen as an image.',
+         {'name': NAME, 'tv': {'type': 'boolean',
+                               'description': 'the TV picture instead of the LCD'}}),
     tool('wait', 'Run the guest until the screen changes, two polls match, or the '
          'firmware is in standby (asleep). `speed` applies for the wait and is restored '
          f'afterwards; asleep defaults to {core.ASLEEP_SPEED}.',
@@ -296,6 +308,12 @@ def call(name, a):
         if action == 'unplug':
             return core.serial_unplug(vm)
         return core.serial_status(vm, a.get('rate'), a.get('format'), a.get('id'))
+    if name == 'vm_tv':
+        if a['action'] == 'plug':
+            return core.tv_plug(vm, a.get('type', 'composite'))
+        if a['action'] == 'unplug':
+            return core.tv_unplug(vm)
+        return core.tv_status(vm)
     if name == 'vm_hold':
         return core.set_hold(vm, a['hold'])
     if name == 'vm_battery':
@@ -320,7 +338,7 @@ def call(name, a):
         region = tuple(a['region']) if a.get('region') else None
         return core.button(vm, name, region, pause=a.get('pause', False))
     if name == 'screenshot':
-        return core.screenshot(vm)
+        return core.screenshot(vm, tv=a.get('tv', False))
     if name == 'wait':
         return core.wait(vm, a.get('until', 'stable'), a.get('timeout', 60),
                          pause=a.get('pause', False), speed=a.get('speed'))

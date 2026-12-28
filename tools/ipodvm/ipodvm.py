@@ -184,6 +184,14 @@ def show(command, data, args):
         if data.get('cpu'):
             print(f'  cpu      {data["cpu"]["hz"] / 1e6:g} MHz, {data["cpu"]["mips"]} MIPS '
                   f'at 216 MHz, {data["cpu"]["late_ms"]} ms behind real time so far')
+    elif command == 'tv':
+        note = ' (not accepted by the firmware: plug it in again)' if data['cable'] > data['accepted'] else ''
+        print(f'{data["name"]}: TV cable {"in" if data["cable"] else "out"}{note}  '
+              f'TV out {"on" if data["running"] else "off"}')
+        if data['running']:
+            print(f'  signal   {data["standard"].upper()} {data["output"]} {data["scan"]} {data["aspect"]}, '
+                  f'{data["fields"]} fields sent')
+            print(f'  layers   {", ".join(data["layers"]) or "none"}')
     elif command == 'serial':
         print(f'{data["name"]}: accessory {"in" if data["accessory"] else "out"}  '
               f'id {data["id_ohms"]} ohms  supply '
@@ -318,7 +326,8 @@ def main():
 
     p = named('shot', 'save a screenshot (default: next file in the run\'s shots/)')
     p.add_argument('output', nargs='?')
-    p.set_defaults(func=lambda a: core.screenshot(a.name, a.output))
+    p.add_argument('--tv', action='store_true', help='the TV picture instead of the LCD')
+    p.set_defaults(func=lambda a: core.screenshot(a.name, a.output, a.tv))
 
     p = named('wait', 'run the guest until the screen changes or settles')
     p.add_argument('--until', choices=['change', 'stable', 'asleep'], default='stable')
@@ -374,6 +383,19 @@ def main():
     q.add_argument('file')
     q.set_defaults(func=lambda a: core.usb_write(a.name, a.lba, a.file))
     for q in usb.choices.values():
+        q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
+        q.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
+                       help='print results as JSON')
+    text = 'connect or pull a TV cable on the dock connector'
+    p = sub.add_parser('tv', help=text, description=text)
+    tv = p.add_subparsers(dest='tv_command', required=True)
+    q = tv.add_parser('plug', help='cable in; the TV window opens when the iPod starts TV out')
+    q.add_argument('--type', choices=list(core.TV_SIGNALS), default='composite')
+    q.set_defaults(func=lambda a: core.tv_plug(a.name, a.type))
+    tv.add_parser('unplug', help='cable out').set_defaults(func=lambda a: core.tv_unplug(a.name))
+    tv.add_parser('status', help='cable, signal and the layers on the TV').set_defaults(
+        func=lambda a: core.tv_status(a.name))
+    for q in tv.choices.values():
         q.add_argument('-n', '--name', default='vm', help='VM name (default: vm)')
         q.add_argument('--json', action='store_true', default=argparse.SUPPRESS,
                        help='print results as JSON')

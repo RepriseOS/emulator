@@ -202,8 +202,9 @@ class QMP:
         finally:
             self.scratch.unlink(missing_ok=True)
 
-    def png(self, path):
-        self.execute('screendump', {'filename': str(path), 'format': 'png'})
+    def png(self, path, tv=False):
+        self.execute('screendump', {'filename': str(path), 'format': 'png',
+                                    **({'device': 'tv'} if tv else {})})
         return path
 
     def shot(self, label):
@@ -1241,6 +1242,9 @@ def serial_plug(name, rate=None, fmt=None, ohms=None):
     """Plug a serial accessory into the dock connector of a running VM."""
     run = run_dir(name)
     with QMP(run) as qmp:
+        if 'tv-cable' in {p['name'] for p in qmp.execute('qom-list', {'path': '/machine'})}:
+            if qmp.execute('qom-get', {'path': '/machine', 'property': 'tv-cable'}):
+                raise Failure('a TV cable is in the dock connector; unplug it first')
         serial_configure(qmp, rate, fmt, ohms, present=True)
         state = serial_state(qmp)
     return {'name': name, 'socket': str(run / 'serial.sock'), **state}
@@ -1261,6 +1265,81 @@ def serial_status(name, rate=None, fmt=None, ohms=None):
         serial_configure(qmp, rate, fmt, ohms)
         state = serial_state(qmp)
     return {'name': name, 'socket': str(run / 'serial.sock'), **state}
+
+
+# ---- TV cable -----------------------------------------------------------------
+
+# Firmware 2.0.5 takes a TV cable as connected once the accessory object's byte
+# TV_CABLE is 1. On an iPod Apple's accessory authentication sets it, which
+# needs a key only real cables have, so `tv plug` writes it (README "TV cable").
+TV_ACCESSORY_POINTER, TV_ACCESSORY_VTABLE = 0x089d4fa0, 0x089afa18
+TV_CABLE = 0x66
+# GraniteLayerManager of output 1: the signal the next start asks for.
+TV_SIGNAL = 0x08a23d24 + 0x9b
+TV_SIGNALS = {'composite': 0, 's-video': 1, 'component': 2}
+
+
+class NoAccessoryObject(Failure):
+    pass
+
+
+def tv_cable_address(gdb):
+    """Address of the cable byte, after checking that this is firmware 2.0.5."""
+    accessory = struct.unpack('<I', gdb.read(TV_ACCESSORY_POINTER, 4))[0]
+    if 0x08000000 <= accessory < 0x0c000000:
+        if struct.unpack('<I', gdb.read(accessory, 4))[0] == TV_ACCESSORY_VTABLE:
+            return accessory + TV_CABLE
+    raise NoAccessoryObject('no accessory object where firmware 2.0.5 keeps it: the VM '
+                            'has not finished booting or runs another firmware')
+
+
+def tv_state(run, signal=None, plug=None):
+    with QMP(run) as qmp:
+        accessory = qmp.execute('qom-get', {'path': '/machine', 'property': 'accessory'})
+        if plug and accessory:
+            raise Failure('a serial accessory is in the dock connector; unplug it first')
+        running = qmp.running()
+        accepted = False
+        try:
+            try:
+                with GDB(run) as gdb:       # pauses the guest
+                    address = tv_cable_address(gdb)
+                    if signal is not None:
+                        gdb.write(TV_SIGNAL, bytes([TV_SIGNALS[signal]]))
+                    if plug is not None:
+                        gdb.write(address, bytes([1 if plug else 0]))
+                    accepted = gdb.read(address, 1) != b'\0'
+            except NoAccessoryObject:       # still booting: nothing to unplug from
+                if plug:
+                    raise
+            if plug is not None:
+                qmp.execute('qom-set', {'path': '/machine', 'property': 'tv-cable',
+                                        'value': plug})
+            text = qmp.execute('qom-get', {'path': '/machine', 'property': 'tv-status'})
+        finally:
+            if running:
+                qmp.cont()
+    state = dict(item.split('=', 1) for item in text.split())
+    return {'cable': state['cable'] == '1', 'accepted': accepted,
+            'running': state['running'] == '1',
+            'standard': state['standard'], 'output': state['output'],
+            'scan': state['scan'], 'aspect': state['aspect'], 'fields': int(state['fields']),
+            'layers': [] if state['layers'] == 'none' else state['layers'].split(',')}
+
+
+def tv_plug(name, signal='composite'):
+    """Connect a TV cable to a running VM."""
+    if signal not in TV_SIGNALS:
+        raise Failure(f'unknown cable {signal!r}; use {list(TV_SIGNALS)}')
+    return {'name': name, **tv_state(run_dir(name), signal, True)}
+
+
+def tv_unplug(name):
+    return {'name': name, **tv_state(run_dir(name), plug=False)}
+
+
+def tv_status(name):
+    return {'name': name, **tv_state(run_dir(name))}
 
 
 def set_battery(name, raw):
@@ -1418,11 +1497,15 @@ def hmp(name, line):
         return qmp.hmp(line)
 
 
-def screenshot(name, output=None):
+def screenshot(name, output=None, tv=False):
     run = run_dir(name)
     with QMP(run) as qmp:
-        path = Path(output).resolve() if output else next_shot(run, 'shot')
-        return {'shot': str(qmp.png(path))}
+        if tv:
+            state = qmp.execute('qom-get', {'path': '/machine', 'property': 'tv-status'})
+            if not state.startswith('cable=1 running=1 '):
+                raise Failure('no TV picture: the cable is out or TV out is off')
+        path = Path(output).resolve() if output else next_shot(run, 'tv' if tv else 'shot')
+        return {'shot': str(qmp.png(path, tv))}
 
 
 # ---- input -----------------------------------------------------------------
