@@ -32,6 +32,8 @@ to choose the value at start-up.
 | `hold` | off | Hold switch | |
 | `line-in` | `silence` | what plays into the dock's line-in, see [Audio inputs](#audio-inputs) | |
 | `headset-mic` | `silence` | what the microphone in the headphone jack hears | |
+| `headset` | off | a headset with a microphone and a remote is in the headphone jack | |
+| `headset-button` | `none` | the headset button held down: `none`, `center`, `up` or `down` | |
 | `serial-rate` | 57600 | bit rate of the far end of the dock serial line | |
 | `serial-format` | `8N1` | frame format of the far end | |
 | `speed` | 1 | run the timers 1 to 64 times faster | |
@@ -152,6 +154,7 @@ Traces go to stderr, where the firmware's own messages also appear.
 | `GPIOTRACE=1` | GPIO |
 | `I2CTRACE=1` | I2C transfers and missing devices; `2` adds the data bytes |
 | `I2STRACE=1`, `I2SCOUNT=1` | I2S accesses, or their number |
+| `MIKEYTRACE=1` | headset controller registers |
 | `PMUTRACE=1` | power management registers |
 | `SHA1TRACE=1` | the first 24 SHA-1 operations |
 | `SM1TRACE=1`, `SM1HI=1` | audio engine registers, or writes above its first 4 KB |

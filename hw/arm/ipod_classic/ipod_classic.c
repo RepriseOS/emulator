@@ -622,6 +622,60 @@ static void ipod_classic_set_headset_mic(Object *obj, const char *value,
     ipod_classic_audioin_set(IPOD_CLASSIC_AUDIOIN_HEADSET, value, errp);
 }
 
+static bool ipod_classic_get_headset(Object *obj, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    return nms->mikey && nms->mikey->present;
+}
+
+static void ipod_classic_set_headset(Object *obj, bool value, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    if (!nms->mikey || !nms->gpio) {
+        error_setg(errp, "headset: the machine does not exist yet");
+        return;
+    }
+    if (value != nms->mikey->present) {
+        ipod_classic_mikey_set_headset(nms->mikey, value);
+        ipod_classic_gpio_replug_jack(nms->gpio);
+    }
+}
+
+static const char *const headset_buttons[] = {
+    [MIKEY_BUTTON_NONE] = "none",
+    [MIKEY_BUTTON_CENTER] = "center",
+    [MIKEY_BUTTON_UP] = "up",
+    [MIKEY_BUTTON_DOWN] = "down",
+};
+
+static char *ipod_classic_get_headset_button(Object *obj, Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    return g_strdup(headset_buttons[nms->mikey ? nms->mikey->button : 0]);
+}
+
+static void ipod_classic_set_headset_button(Object *obj, const char *value,
+                                            Error **errp)
+{
+    IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
+
+    if (!nms->mikey || !nms->mikey->present) {
+        error_setg(errp, "headset-button: no headset is plugged in");
+        return;
+    }
+    for (int i = 0; i < ARRAY_SIZE(headset_buttons); i++) {
+        if (!strcmp(value, headset_buttons[i])) {
+            ipod_classic_mikey_set_button(nms->mikey, i);
+            return;
+        }
+    }
+    error_setg(errp, "headset-button must be none, center, up or down, "
+               "not '%s'", value);
+}
+
 static char *ipod_classic_get_accessory_power(Object *obj, Error **errp)
 {
     IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE(obj);
@@ -945,6 +999,17 @@ static void ipod_classic_instance_init(Object *obj)
                             ipod_classic_set_headset_mic);
     object_property_set_description(obj, "headset-mic",
         "What the headphone jack's microphone hears, written like line-in.");
+    object_property_add_bool(obj, "headset", ipod_classic_get_headset,
+                             ipod_classic_set_headset);
+    object_property_set_description(obj, "headset",
+        "A headset with a microphone and a remote is in the headphone jack "
+        "in place of plain headphones. Settable while running.");
+    object_property_add_str(obj, "headset-button",
+                            ipod_classic_get_headset_button,
+                            ipod_classic_set_headset_button);
+    object_property_set_description(obj, "headset-button",
+        "The headset button held down now: none, center, up or down.");
+
     object_property_add_bool(obj, "tv-cable", ipod_classic_get_tv_cable,
                              ipod_classic_set_tv_cable);
     object_property_set_description(obj, "tv-cable",
@@ -1397,6 +1462,11 @@ static void ipod_classic_machine_init(MachineState *machine)
     i2c_slave_create_simple(nms->i2c0->bus, TYPE_IPOD_CLASSIC_CS42L55,
                             S5L8702_CS42L55_I2C_ADDR);
 
+    /* The headset controller, silent until a headset is plugged in. */
+    nms->mikey = IPOD_CLASSIC_MIKEY(i2c_slave_create_simple(nms->i2c0->bus,
+                                                    TYPE_IPOD_CLASSIC_MIKEY,
+                                                    S5L8702_MIKEY_I2C_ADDR));
+
     /*
      * The disk. -drive if=ide,file=... attaches one; with none the controller
      * still answers, which is what lets the retailOS find out there is no
@@ -1523,6 +1593,7 @@ static void ipod_classic_machine_init(MachineState *machine)
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
     sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, GPIO_MEM_BASE);
     gpio = dev;
+    nms->gpio = IPOD_CLASSIC_GPIO(dev);
 
     /*
      * The external interrupt controller and system-alive block at 0x39A00000.
@@ -1592,6 +1663,14 @@ static void ipod_classic_machine_init(MachineState *machine)
     qdev_connect_gpio_out_named(DEVICE(nms->lcd), "sync", 0,
                                 ipod_classic_eic_pin(nms->eic,
                                                      S5L8702_EIC_GPIO_LCD));
+
+    /* The headphone jack and the headset controller; see their headers. */
+    qdev_connect_gpio_out_named(gpio, "jack", 0,
+                                ipod_classic_eic_pin(nms->eic,
+                                                     S5L8702_EIC_GPIO_JACK));
+    qdev_connect_gpio_out_named(DEVICE(nms->mikey), "irq", 0,
+                                ipod_classic_eic_pin(nms->eic,
+                                                     S5L8702_EIC_GPIO_MIKEY));
 
     /*
      * The USB OTG core (VIC 19) and its PHY. VBUS reaches both from the PMU's

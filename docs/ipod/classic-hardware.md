@@ -47,12 +47,13 @@ engine. Their registers come from Apple's firmware.
 | `0x3CC00000` | UART 0, the dock serial line | 24 | `ipod_classic_uart.c` |
 | `0x3CF00000` | GPIO | | `ipod_classic_gpio.c` |
 
-Two chips sit on I2C 0:
+Three chips sit on I2C 0:
 
 | Address | Chip | File |
 |---|---|---|
 | `0x73` | NXP PCF50635: power, battery, clock, Hold switch, accessory detection | `ipod_classic_pmu.c` |
 | `0x4a` | Cirrus Logic CS42L55 audio codec | `ipod_classic_cs42l55.c` |
+| `0x39` | headset controller "Mikey"; it answers while a headset is in | `ipod_classic_mikey.c` |
 
 ## Blocks without a model
 
@@ -180,4 +181,5 @@ TODO: interlacing, the fifth mixer window, and the encoder's filters.
 | colour order of MPEG-4 pictures | Cb before Cr; not measured |
 | TV picture | no filter in the scaler, windows always above the video; not compared with a TV |
 | hidden TV window | priority 0 hides a window, as in Samsung's later chips |
+| headset controller | reading clears registers 5 and 6; identification after 60 ms |
 | battery reading | raw value; Apple's scale is unknown |

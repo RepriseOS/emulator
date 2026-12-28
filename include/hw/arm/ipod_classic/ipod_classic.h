@@ -28,6 +28,7 @@
 #include "hw/arm/ipod_classic/ipod_classic_lcd.h"
 #include "hw/arm/ipod_classic/ipod_classic_gpio.h"
 #include "hw/arm/ipod_classic/ipod_classic_eic.h"
+#include "hw/arm/ipod_classic/ipod_classic_mikey.h"
 #include "hw/arm/ipod_classic/ipod_classic_disp.h"
 #include "hw/arm/ipod_classic/ipod_classic_wheel.h"
 #include "hw/arm/ipod_classic/ipod_classic_i2s.h"
@@ -255,6 +256,8 @@ typedef struct {
     IPodClassicDispState *disp;
     IPodClassicWheelState *wheel;
     IPodClassicEICState *eic;
+    IPodClassicGPIOState *gpio;
+    IPodClassicMikeyState *mikey;
     IPodClassicI2SState *i2s;
     IPodClassicUARTState *uart0;
     IPodClassicTVOutState *tvout;

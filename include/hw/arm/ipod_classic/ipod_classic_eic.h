@@ -48,6 +48,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicEICState, IPOD_CLASSIC_EIC)
 #define S5L8702_EIC_GPIO_WAKE   0x04    /* driven by click-wheel key presses */
 #define S5L8702_EIC_GPIO_PMU    0x7b    /* PCF50635 INT, active low */
 #define S5L8702_EIC_GPIO_LCD    0x37    /* the panel's tearing-effect output */
+#define S5L8702_EIC_GPIO_JACK   0x56    /* headphone jack, high = occupied */
+#define S5L8702_EIC_GPIO_MIKEY  0x76    /* headset controller INT, active low */
 
 struct IPodClassicEICState {
     SysBusDevice parent_obj;
