@@ -54,7 +54,7 @@ Three chips sit on I2C 0:
 
 | Address | Chip | File |
 |---|---|---|
-| `0x73` | NXP PCF50635: power, battery, clock, Hold switch, accessory detection | `ipod_classic_pmu.c` |
+| `0x73` | NXP PCF50635: power, battery, clock and alarm, Hold switch, accessory detection | `ipod_classic_pmu.c` |
 | `0x4a` | Cirrus Logic CS42L55 audio codec | `ipod_classic_cs42l55.c` |
 | `0x39` | headset controller "Mikey"; it answers while a headset is in | `ipod_classic_mikey.c` |
 
