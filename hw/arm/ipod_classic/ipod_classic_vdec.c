@@ -6,12 +6,12 @@
  * without error and leaves the output memory as it was.
  *
  * Model choice, not measured on hardware: a frame takes 1 ms, whatever its
- * size. VDECTRACE=1 prints register accesses and frames.
+ * size, and a pair of JPEG blocks takes no time. VDECTRACE=1 prints register
+ * accesses and frames.
  *
- * The block at 0x39600000 also decodes JPEG. The part Apple's boot loader uses
- * is modelled. TODO: the part the osos uses. Its registers read as zero. CbCr
- * pairs hold Cb first, which the display and TV out models assume too;
- * unverified.
+ * The block at 0x39600000 also decodes JPEG, for Apple's boot loader and for
+ * the osos. CbCr pairs hold Cb first, which the display and TV out models
+ * assume too; unverified.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -328,8 +328,14 @@ static void vdec_jpeg_block(IPodClassicVDecState *s, bool chroma)
     const uint32_t *quant = s->jpeg_quant + (chroma ? 64 : 0);
     unsigned n = s->jpeg_block++;
     unsigned place = n % S5L8702_JPEG_BLOCKS;
-    hwaddr in = REG(s->mpeg4, S5L8702_MPEG4_DATA) + (hwaddr)n * 256;
-    hwaddr out = REG(s->mpeg4, outputs[place]) + (place & 1) * 8;
+    bool pairs = s->jpeg_mode == S5L8702_JPEG_MODE_PAIRS;
+    unsigned output = !pairs ? outputs[place] :
+                      s->jpeg_command & S5L8702_JPEG_COMMAND_OUT2 ?
+                      S5L8702_JPEG_OUT_Y2 : S5L8702_JPEG_OUT_Y;
+    /* Bit 31 is the uncached alias. */
+    hwaddr in = (REG(s->mpeg4, S5L8702_MPEG4_DATA) & ~0x80000000) +
+                (hwaddr)n * 256;
+    hwaddr out = (REG(s->mpeg4, output) & ~0x80000000) + (place & 1) * 8;
     uint32_t coef[64];
     double freq[64], half[64], pixel[64];
 
@@ -354,6 +360,12 @@ static void vdec_jpeg_block(IPodClassicVDecState *s, bool chroma)
     }
     if (place & 1) {
         REG(s->mpeg4, S5L8702_MPEG4_STATUS) |= S5L8702_MPEG4_DECODED;
+        if (pairs && REG(s->mpeg4, S5L8702_MPEG4_IRQ_ENABLE) &
+                     S5L8702_MPEG4_DECODED) {
+            s->mpeg4_irqstat |= S5L8702_MPEG4_IRQ_DONE;
+            s->pending |= S5L8702_EDGE1_MPEG4;
+            vdec_update_irq(s);
+        }
     }
 }
 
@@ -364,8 +376,12 @@ static uint64_t vdec_mpeg4_read(void *opaque, hwaddr offset, unsigned size)
     switch (offset) {
     case S5L8702_MPEG4_IRQSTAT:
         return s->mpeg4_irqstat;
+    case S5L8702_MPEG4_IRQMASK:
+        return s->mpeg4_irqmask;
     case S5L8702_MPEG4_REGS + S5L8702_MPEG4_STATUS:
         return REG(s->mpeg4, S5L8702_MPEG4_STATUS);
+    case S5L8702_MPEG4_REGS + S5L8702_MPEG4_IRQ_ENABLE:
+        return REG(s->mpeg4, S5L8702_MPEG4_IRQ_ENABLE);
     default:
         return 0;
     }
@@ -379,6 +395,8 @@ static void vdec_mpeg4_write(void *opaque, hwaddr offset, uint64_t value,
     vdec_trace("mpeg4", offset, value);
     if (offset == S5L8702_MPEG4_IRQSTAT) {
         s->mpeg4_irqstat &= ~value;
+    } else if (offset == S5L8702_MPEG4_IRQMASK) {
+        s->mpeg4_irqmask = value;
     } else if (offset == S5L8702_MPEG4_REGS + S5L8702_MPEG4_STATUS) {
         REG(s->mpeg4, S5L8702_MPEG4_STATUS) &= ~value;
     } else if (offset == S5L8702_JPEG_MODE) {
@@ -386,8 +404,11 @@ static void vdec_mpeg4_write(void *opaque, hwaddr offset, uint64_t value,
     } else if (offset >= S5L8702_JPEG_QUANT &&
                offset < S5L8702_JPEG_QUANT_END) {
         s->jpeg_quant[(offset - S5L8702_JPEG_QUANT) / 4] = value;
+    } else if (offset == S5L8702_JPEG_COMMAND) {
+        s->jpeg_command = value;
     } else if (offset == S5L8702_JPEG_BLOCK) {
-        if (s->jpeg_mode == S5L8702_JPEG_MODE_ON &&
+        if ((s->jpeg_mode == S5L8702_JPEG_MODE_ON ||
+             s->jpeg_mode == S5L8702_JPEG_MODE_PAIRS) &&
             (value & ~S5L8702_JPEG_BLOCK_CHROMA) == S5L8702_JPEG_BLOCK_GO) {
             vdec_jpeg_block(s, value & S5L8702_JPEG_BLOCK_CHROMA);
         }
@@ -440,9 +461,11 @@ static void ipod_classic_vdec_reset(DeviceState *dev)
     memset(s->h264, 0, sizeof(s->h264));
     memset(s->mpeg4, 0, sizeof(s->mpeg4));
     s->mpeg4_irqstat = 0;
+    s->mpeg4_irqmask = 0;
     s->jpeg_mode = 0;
     memset(s->jpeg_quant, 0, sizeof(s->jpeg_quant));
     s->jpeg_block = 0;
+    s->jpeg_command = 0;
     memset(s->edge, 0, sizeof(s->edge));
     s->pending = 0;
     s->codec = IPOD_VIDEO_NONE;
@@ -472,16 +495,18 @@ static void ipod_classic_vdec_realize(DeviceState *dev, Error **errp)
 
 static const VMStateDescription vmstate_ipod_classic_vdec = {
     .name = TYPE_IPOD_CLASSIC_VDEC,
-    .version_id = 2,
-    .minimum_version_id = 2,
+    .version_id = 3,
+    .minimum_version_id = 3,
     .fields = (VMStateField[]) {
         VMSTATE_UINT32_ARRAY(h264, IPodClassicVDecState,
                              S5L8702_H264_MEM_SIZE / 4),
         VMSTATE_UINT32_ARRAY(mpeg4, IPodClassicVDecState, 0x100 / 4),
         VMSTATE_UINT32(mpeg4_irqstat, IPodClassicVDecState),
+        VMSTATE_UINT32(mpeg4_irqmask, IPodClassicVDecState),
         VMSTATE_UINT32(jpeg_mode, IPodClassicVDecState),
         VMSTATE_UINT32_ARRAY(jpeg_quant, IPodClassicVDecState, 2 * 64),
         VMSTATE_UINT32(jpeg_block, IPodClassicVDecState),
+        VMSTATE_UINT32(jpeg_command, IPodClassicVDecState),
         VMSTATE_UINT32_ARRAY(edge, IPodClassicVDecState,
                              S5L8702_EDGE_MEM_SIZE / 4),
         VMSTATE_UINT32(pending, IPodClassicVDecState),

@@ -169,10 +169,8 @@ to the memory the firmware chose. Guest time stops while the model waits for
 The firmware changes the picture on the screen after a pulse from the LCD panel.
 The model sends that pulse 60 times per second on GPIO `0x37`.
 
-The boot loader decodes the Apple logo with the JPEG part of the MPEG-4 block. The
-model computes those pictures itself, without `ffmpeg`.
-
-TODO: JPEG decoding for the OS.
+The boot loader decodes the Apple logo with the JPEG part of the MPEG-4 block, and the
+OS the photos of contacts. The model computes those pictures itself, without `ffmpeg`.
 
 ## TV out
 
