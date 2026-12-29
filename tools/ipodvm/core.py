@@ -182,7 +182,7 @@ class QMP:
         while True:
             try:
                 line = self.stream.readline()
-            except TimeoutError:
+            except socket.timeout:
                 raise Failure(f'{self.run.name}: QMP {name} timed out; '
                               'is QEMU stopped or hung?')
             if not line:
@@ -286,7 +286,7 @@ class GDB:
             self.socket.settimeout(max(0.01, deadline - time.time()))
             try:
                 self.buffer = self.socket.recv(4096)
-            except TimeoutError:
+            except socket.timeout:
                 raise StubTimeout('GDB stub did not answer') from None
             if not self.buffer:
                 raise Failure('GDB stub disconnected')
@@ -1478,7 +1478,7 @@ def _accessory_call(run, request):
         raise Failure(str(error))
     except (FileNotFoundError, ConnectionRefusedError):
         raise Failure(f'{run.name}: no such accessory plugged in')
-    except TimeoutError:
+    except socket.timeout:
         raise Failure('no answer from the accessory; see accessory.log')
 
 
