@@ -36,8 +36,27 @@
  *   +0x6006c       width in macroblocks (21..16), height (5..0)
  *
  * Writing ones to a status register clears it. The driver writes many more
- * registers whose purpose is unverified. The same block decodes JPEG, which
- * starts at +0x5000c (0x08090d50).
+ * registers whose purpose is unverified.
+ *
+ * JPEG, read from the JpegDecoder module of Apple's 2.0.5 boot loader.
+ * Software reads the Huffman codes. The block turns coefficients into samples.
+ * It takes 16x16 macroblocks of 4:2:0. The loader polls for the result.
+ *
+ *   +0x00010       0x100 selects this mode
+ *   +0x41200       quantisation table for Y, 64 words in row order
+ *   +0x41300       the one for Cb and Cr
+ *   +0x41800       starts a block: 0x20341, and bit 19 for the second table
+ *   +0x41808       bit 1: busy with a block
+ *   +0x50014       bit 16: busy with a command written to +0x5000c
+ *   +0x60000       bit 1: a pair of blocks is done
+ *   +0x60018       address of the coefficients: blocks Y Y Y Y Cb Cr, each 64
+ *                  big-endian words in zigzag order. +0x6000c = 3 starts there
+ *   +0x6002c, 3c   output: upper and lower eight rows of Y
+ *   +0x6004c       output: eight rows of Cb, and of Cr eight bytes further
+ *
+ * The rows are 32 bytes apart. Every four bytes of them are in reverse order.
+ *
+ * TODO: the JPEG decoding of the osos, which starts at +0x5000c (0x08090d50).
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -77,6 +96,21 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicVDecState, IPOD_CLASSIC_VDEC)
 #define S5L8702_MPEG4_OUT_CBCR  0x044
 #define S5L8702_MPEG4_SIZE      0x06c
 
+#define S5L8702_JPEG_MODE       0x00010
+#define S5L8702_JPEG_MODE_ON    0x100
+#define S5L8702_JPEG_QUANT      0x41200 /* two tables */
+#define S5L8702_JPEG_QUANT_END  0x41400
+#define S5L8702_JPEG_BLOCK      0x41800
+#define S5L8702_JPEG_BLOCK_GO   0x00020341
+#define S5L8702_JPEG_BLOCK_CHROMA (1u << 19)
+#define S5L8702_JPEG_READER     0x00c
+#define S5L8702_JPEG_READER_GO  3
+#define S5L8702_JPEG_OUT_Y      0x02c
+#define S5L8702_JPEG_OUT_Y2     0x03c
+#define S5L8702_JPEG_OUT_C      0x04c
+#define S5L8702_JPEG_STRIDE     32
+#define S5L8702_JPEG_BLOCKS     6       /* per macroblock */
+
 /*
  * Edge interrupts of VIC1, at 0x38E02000: +0x04 enables a line, writing its
  * bit to +0x0c acknowledges it. Only the decoders' lines are modelled.
@@ -100,6 +134,9 @@ struct IPodClassicVDecState {
     uint32_t h264[S5L8702_H264_MEM_SIZE / 4];
     uint32_t mpeg4[0x100 / 4];  /* sub-block at +0x60000 */
     uint32_t mpeg4_irqstat;
+    uint32_t jpeg_mode;
+    uint32_t jpeg_quant[2 * 64];
+    uint32_t jpeg_block;    /* index of the next block */
     uint32_t edge[S5L8702_EDGE_MEM_SIZE / 4];
     uint32_t pending;       /* latched edge interrupts, VIC1 bits */
 

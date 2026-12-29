@@ -71,6 +71,12 @@ TOOLS = [
           'name': NAME, 'headless': {'type': 'boolean'},
           'title': {'type': 'string', 'description': 'window title override'},
           'layout': {'type': 'string', 'description': 'core/apple/native/layout.h override'},
+          'flash': {'type': 'string', 'description': 'boot flash image from `ipodvm flash`: '
+                    'start through the bootloader with the start-up screens'},
+          'loader': {'type': 'string', 'description': 'loader.bin for flash (default: the one '
+                     'next to firmware)'},
+          'boot_key': {'type': 'string', 'enum': sorted(core.KEY_NAMES),
+                       'description': 'hold this key while the iPod starts, with flash'},
           'pause': {'type': 'boolean', 'description': 'pause after boot'},
           'power': {'type': 'string', 'enum': ['adapter', 'usb', 'battery'],
                     'description': 'external power the PMU reports (default adapter: '
@@ -370,7 +376,8 @@ def call(name, a):
                            record_audio=a.get('record_audio', False),
                            sysinfo=path('sysinfo'), drive=a.get('drive'),
                            cpu=a.get('cpu'), cpu_mips=a.get('cpu_mips'),
-                           accessory=a.get('accessory'))
+                           accessory=a.get('accessory'), flash=path('flash'),
+                           loader=path('loader'), boot_key=a.get('boot_key'))
     if name == 'disk_prepare':
         return core.prepare_disk(a['base'], a['out'], a.get('themes'),
                                  not a.get('keep_themes', False))

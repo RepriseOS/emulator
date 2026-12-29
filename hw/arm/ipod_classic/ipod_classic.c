@@ -13,6 +13,9 @@
  * van Adrichem; firmware/target/arm/s5l8702/dma-s5l8702.h by Cástor Muñoz;
  * firmware/target/arm/s5l8702/crt0.S by Marcoen Hirschberg and Denes
  * Balatoni; firmware/target/arm/s5l8702/clocking-s5l8702.c by Cástor Muñoz.
+ * The start from the boot flash is based on its norboot-target.h and
+ * crypto-s5l8702.h in the same directory by Michael Sparmann, and
+ * bootloader/ipod-s5l87xx.c, Copyright (C) 2005 by Dave Chapman.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -26,6 +29,7 @@
 #include "exec/address-spaces.h"
 #include "hw/misc/unimp.h"
 #include "hw/qdev-properties.h"
+#include "sysemu/block-backend.h"
 #include "sysemu/blockdev.h"
 #include "hw/irq.h"
 #include "sysemu/sysemu.h"
@@ -127,12 +131,118 @@ static void ipod_classic_write_bootinfo(IPodClassicMachineState *nms)
     cpu_physical_memory_write(S5L8702_BOOTINFO_PTR, &ptr, sizeof(ptr));
 }
 
+/*
+ * Stand in for the boot ROM: copy the first program from the boot flash to
+ * IRAM0 and start it there. The boot ROM checks the image's signature and
+ * decrypts it with a key fused into the chip; the model takes it as it is, so
+ * it has to be plaintext.
+ */
+static void ipod_classic_load_norboot(IPodClassicMachineState *nms)
+{
+    uint8_t header[S5L8702_IM3_HEADER];
+    g_autofree uint8_t *body = NULL;
+    uint32_t size, entry;
+
+    if (blk_pread(nms->boot_flash, S5L8702_NORBOOT_OFFSET, sizeof(header),
+                  header, 0) < 0) {
+        error_report("could not read the boot flash");
+        exit(1);
+    }
+    entry = ldl_le_p(header + S5L8702_IM3_ENTRY);
+    size = ldl_le_p(header + S5L8702_IM3_SIZE);
+    if (memcmp(header, "87021.0", 7) || !size || size > IRAM0_MEM_SIZE ||
+        entry >= size) {
+        error_report("the boot flash has no program at 0x%x",
+                     S5L8702_NORBOOT_OFFSET);
+        exit(1);
+    }
+    if (header[S5L8702_IM3_TYPE] != S5L8702_IM3_PLAIN) {
+        error_report("the program in the boot flash is encrypted");
+        exit(1);
+    }
+    body = g_malloc(size);
+    if (blk_pread(nms->boot_flash, S5L8702_NORBOOT_OFFSET + sizeof(header),
+                  size, body, 0) < 0) {
+        error_report("could not read the boot flash");
+        exit(1);
+    }
+    cpu_physical_memory_write(IRAM0_MEM_BASE, body, size);
+    /*
+     * The boot ROM leaves the header at the start of IRAM1. Rockbox's bootloader
+     * finds Apple's loader behind itself with the size in it (launch_onb in
+     * bootloader/ipod-s5l87xx.c).
+     */
+    cpu_physical_memory_write(IRAM1_MEM_BASE, header, sizeof(header));
+    nms->reset_pc = IRAM0_MEM_BASE + entry;
+}
+
+/*
+ * The part of the boot ROM that Apple's boot loader calls. Before the loader
+ * starts an OS image it hands the image to the ROM, through a table of function
+ * pointers.
+ *
+ * Written from the calls in the loader's ROM module: a function returns non-zero
+ * for an image it accepts, and the loader waits for the AES engine after it.
+ * This one accepts a plaintext image. The keys for the others are inside the
+ * chip.
+ *
+ * The other entries start the recovery mode over USB, or save and restore
+ * interrupt handlers around that. They do nothing here and return 0.
+ */
+static void ipod_classic_add_rom_table(MemoryRegion *sysmem)
+{
+    enum { NOTHING = 0x100, PREPARE = 0x110, SIZE = 0x1000 };
+    static const uint32_t nothing[] = {
+        0xe3a00000,     /* mov r0, #0 */
+        0xe12fff1e,     /* bx lr */
+    };
+    static const uint32_t prepare[] = {
+        0xe5d00007,     /* ldrb r0, [r0, #S5L8702_IM3_TYPE] */
+        0xe3500002,     /* cmp r0, #S5L8702_IM3_PLAIN */
+        0x03a00001,     /* moveq r0, #1 */
+        0x13a00000,     /* movne r0, #0 */
+        0xe12fff1e,     /* bx lr */
+    };
+    MemoryRegion *rom = g_new(MemoryRegion, 1);
+    uint8_t *data;
+
+    memory_region_init_rom(rom, NULL, "bootrom-table", SIZE, &error_fatal);
+    data = memory_region_get_ram_ptr(rom);
+    for (unsigned i = 0; i < ARRAY_SIZE(nothing); i++) {
+        stl_le_p(data + NOTHING + i * 4, nothing[i]);
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(prepare); i++) {
+        stl_le_p(data + PREPARE + i * 4, prepare[i]);
+    }
+    for (unsigned i = 0; i < S5L8702_ROM_TABLE_END; i += 4) {
+        uint32_t value = S5L8702_ROM_BASE + NOTHING;
+
+        if (i == S5L8702_ROM_TABLE_CONTEXT) {
+            /* Where the ROM keeps the pointer to its working memory. */
+            value = S5L8702_ROM_CONTEXT_PTR;
+        } else if (i == S5L8702_ROM_TABLE_PREPARE) {
+            value = S5L8702_ROM_BASE + PREPARE;
+        }
+        stl_le_p(data + S5L8702_ROM_TABLE + i, value);
+    }
+    memory_region_add_subregion(sysmem, S5L8702_ROM_BASE, rom);
+}
+
 static void ipod_classic_cpu_reset(void *opaque)
 {
     IPodClassicMachineState *nms = IPOD_CLASSIC_MACHINE((MachineState *)opaque);
     CPUState *cs = CPU(nms->cpu);
 
     cpu_reset(cs);
+    if (nms->boot_flash) {
+        /*
+         * The loader fills in the boot parameters. A restart keeps them: the
+         * OS leaves the name of the image it wants in there.
+         */
+        ipod_classic_load_norboot(nms);
+        cpu_set_pc(cs, nms->reset_pc);
+        return;
+    }
     cpu_set_pc(cs, nms->reset_pc);
     ipod_classic_write_bootinfo(nms);
 }
@@ -181,7 +291,7 @@ static void ipod_classic_poke32(hwaddr addr, uint32_t value)
  */
 static void ipod_classic_handoff(IPodClassicMachineState *nms)
 {
-    if (nms->bootrom_path[0] != '\0') {
+    if (nms->bootrom_path[0] != '\0' || nms->boot_flash) {
         return;
     }
 
@@ -287,6 +397,10 @@ static void ipod_classic_memory_setup(MachineState *machine,
         memory_region_init_alias(alias, NULL, "iram0-alias", iram0, 0,
                                  IRAM0_MEM_SIZE);
         memory_region_add_subregion(sysmem, 0, alias);
+    }
+
+    if (nms->boot_flash) {
+        ipod_classic_add_rom_table(sysmem);
     }
 
     if (nms->bootrom_path[0] != '\0') {
@@ -1246,7 +1360,6 @@ ipod_classic_unimplemented[] = {
     { "s5l8702.usb-hc",   USB_HC_MEM_BASE,   0x100000 },
     { "s5l8702.usb-fc",   USB_FC_MEM_BASE,   0x100000 },
     { "s5l8702.ata-unk",  ATA_UNK_MEM_BASE,  0x100000 },
-    { "s5l8702.aes",      AES_MEM_BASE,      0x100000 },
     { "s5l8702.adm-sfr",  ADM_SFR_MEM_BASE,  0x100000 },
     { "s5l8702.fmc",      FMC_MEM_BASE,      0x100000 },
     /* s5l8702.eic (0x39A00000) is a real device now; see the machine init. */
@@ -1420,6 +1533,11 @@ static void ipod_classic_machine_init(MachineState *machine)
     ARMCPU *cpu;
     DeviceState *dev;
     DeviceState *gpio;
+    DriveInfo *flash = drive_get(IF_MTD, 0, 0);
+
+    if (flash && !machine->kernel_filename && !nms->bootrom_path[0]) {
+        nms->boot_flash = blk_by_legacy_dinfo(flash);
+    }
 
     if (nms->semihosting) {
         qemu_semihosting_enable();
@@ -1667,6 +1785,29 @@ static void ipod_classic_machine_init(MachineState *machine)
     sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, GPIO_MEM_BASE);
     gpio = dev;
     nms->gpio = IPOD_CLASSIC_GPIO(dev);
+
+    /*
+     * The boot flash, from -drive if=mtd. Without one the port stays an
+     * unmodelled block that reads zero.
+     */
+    if (flash) {
+        DeviceState *chip;
+
+        dev = qdev_new(TYPE_IPOD_CLASSIC_SPI);
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+        sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, FLASH_SPI_MEM_BASE);
+        chip = qdev_new(S5L8702_FLASH_TYPE);
+        qdev_prop_set_drive_err(chip, "drive", blk_by_legacy_dinfo(flash),
+                                &error_fatal);
+        ssi_realize_and_unref(chip, IPOD_CLASSIC_SPI(dev)->bus, &error_fatal);
+        qdev_connect_gpio_out_named(gpio, "flash-cs", 0,
+                                    qdev_get_gpio_in_named(chip, SSI_GPIO_CS,
+                                                           0));
+    }
+
+    dev = qdev_new(TYPE_IPOD_CLASSIC_AES);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, AES_MEM_BASE);
 
     /*
      * The external interrupt controller and system-alive block at 0x39A00000.

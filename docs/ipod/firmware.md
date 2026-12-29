@@ -65,6 +65,12 @@ iPod's AES engine on a buffer in RAM. It has no command that writes to flash or
 disk. Reading undocumented addresses can hang the iPod until it is reset with
 Menu and Select.
 
+`aupd` holds Apple's boot loader and the pictures of the start-up screens. Decrypt
+it the same way to build a [boot flash](../../tools/ipodvm/README.md#start-up-screens).
+
+A dump of your iPod's own boot flash holds its serial number. Its programs are
+encrypted, so the machine cannot start from it.
+
 The boot ROM cannot be read this way: the chip locks it after start-up. The
 machine sets up the memory the boot ROM leaves behind. The `bootrom` property
 takes an image if you have one.

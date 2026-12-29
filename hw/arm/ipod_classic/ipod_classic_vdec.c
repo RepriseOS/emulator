@@ -8,15 +8,16 @@
  * Model choice, not measured on hardware: a frame takes 1 ms, whatever its
  * size. VDECTRACE=1 prints register accesses and frames.
  *
- * The block at 0x39600000 also decodes JPEG, which is not modelled: registers
- * other than the two MPEG-4 status ones read as zero, and a JPEG start never
- * interrupts, as in an unimplemented block. CbCr pairs hold Cb first, which
- * the display and TV out models assume too; unverified.
+ * The block at 0x39600000 also decodes JPEG. The part Apple's boot loader uses
+ * is modelled. TODO: the part the osos uses. Its registers read as zero. CbCr
+ * pairs hold Cb first, which the display and TV out models assume too;
+ * unverified.
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
 
 #include "qemu/osdep.h"
+#include <math.h>
 #include "qemu/log.h"
 #include "qemu/module.h"
 #include "qemu/timer.h"
@@ -285,6 +286,77 @@ static const IPodVideoFrame *vdec_mpeg4_picture(IPodClassicVDecState *s)
     return f;
 }
 
+/* ------------------------------------------------------------------ JPEG */
+
+/* One direction of the inverse DCT. `out` is the transpose. */
+static void vdec_idct_pass(const double *in, double *out)
+{
+    static double basis[8][8];
+
+    if (!basis[0][0]) {
+        for (unsigned x = 0; x < 8; x++) {
+            for (unsigned u = 0; u < 8; u++) {
+                basis[x][u] = cos((2 * x + 1) * u * M_PI / 16) *
+                              (u ? 0.5 : M_SQRT1_2 / 2);
+            }
+        }
+    }
+    for (unsigned v = 0; v < 8; v++) {
+        for (unsigned x = 0; x < 8; x++) {
+            double sum = 0;
+
+            for (unsigned u = 0; u < 8; u++) {
+                sum += in[v * 8 + u] * basis[x][u];
+            }
+            out[x * 8 + v] = sum;
+        }
+    }
+}
+
+static void vdec_jpeg_block(IPodClassicVDecState *s, bool chroma)
+{
+    static const uint8_t zigzag[64] = {
+        0,  1,  8,  16, 9,  2,  3,  10, 17, 24, 32, 25, 18, 11, 4,  5,
+        12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6,  7,  14, 21, 28,
+        35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51,
+        58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63,
+    };
+    static const uint8_t outputs[S5L8702_JPEG_BLOCKS] = {
+        S5L8702_JPEG_OUT_Y, S5L8702_JPEG_OUT_Y, S5L8702_JPEG_OUT_Y2,
+        S5L8702_JPEG_OUT_Y2, S5L8702_JPEG_OUT_C, S5L8702_JPEG_OUT_C,
+    };
+    const uint32_t *quant = s->jpeg_quant + (chroma ? 64 : 0);
+    unsigned n = s->jpeg_block++;
+    unsigned place = n % S5L8702_JPEG_BLOCKS;
+    hwaddr in = REG(s->mpeg4, S5L8702_MPEG4_DATA) + (hwaddr)n * 256;
+    hwaddr out = REG(s->mpeg4, outputs[place]) + (place & 1) * 8;
+    uint32_t coef[64];
+    double freq[64], half[64], pixel[64];
+
+    if (!address_space_read(&address_space_memory, in, MEMTXATTRS_UNSPECIFIED,
+                            coef, sizeof(coef))) {
+        for (unsigned i = 0; i < 64; i++) {
+            freq[zigzag[i]] = (double)(int32_t)be32_to_cpu(coef[i]) *
+                              (int32_t)quant[zigzag[i]];
+        }
+        vdec_idct_pass(freq, half);
+        vdec_idct_pass(half, pixel);
+        for (unsigned y = 0; y < 8; y++) {
+            uint8_t row[8];
+
+            for (unsigned x = 0; x < 8; x++) {
+                row[x ^ 3] = MAX(0, MIN(255, lrint(pixel[y * 8 + x]) + 128));
+            }
+            address_space_write(&address_space_memory,
+                                out + y * S5L8702_JPEG_STRIDE,
+                                MEMTXATTRS_UNSPECIFIED, row, sizeof(row));
+        }
+    }
+    if (place & 1) {
+        REG(s->mpeg4, S5L8702_MPEG4_STATUS) |= S5L8702_MPEG4_DECODED;
+    }
+}
+
 static uint64_t vdec_mpeg4_read(void *opaque, hwaddr offset, unsigned size)
 {
     IPodClassicVDecState *s = opaque;
@@ -309,9 +381,23 @@ static void vdec_mpeg4_write(void *opaque, hwaddr offset, uint64_t value,
         s->mpeg4_irqstat &= ~value;
     } else if (offset == S5L8702_MPEG4_REGS + S5L8702_MPEG4_STATUS) {
         REG(s->mpeg4, S5L8702_MPEG4_STATUS) &= ~value;
+    } else if (offset == S5L8702_JPEG_MODE) {
+        s->jpeg_mode = value;
+    } else if (offset >= S5L8702_JPEG_QUANT &&
+               offset < S5L8702_JPEG_QUANT_END) {
+        s->jpeg_quant[(offset - S5L8702_JPEG_QUANT) / 4] = value;
+    } else if (offset == S5L8702_JPEG_BLOCK) {
+        if (s->jpeg_mode == S5L8702_JPEG_MODE_ON &&
+            (value & ~S5L8702_JPEG_BLOCK_CHROMA) == S5L8702_JPEG_BLOCK_GO) {
+            vdec_jpeg_block(s, value & S5L8702_JPEG_BLOCK_CHROMA);
+        }
     } else if (offset >= S5L8702_MPEG4_REGS &&
                offset < S5L8702_MPEG4_REGS + sizeof(s->mpeg4)) {
         REG(s->mpeg4, offset - S5L8702_MPEG4_REGS) = value;
+        if (offset == S5L8702_MPEG4_REGS + S5L8702_JPEG_READER &&
+            value == S5L8702_JPEG_READER_GO) {
+            s->jpeg_block = 0;
+        }
     } else if (offset == S5L8702_MPEG4_START &&
                value == S5L8702_MPEG4_START_GO) {
         vdec_count(s, IPOD_VIDEO_MPEG4, vdec_mpeg4_picture(s));
@@ -354,6 +440,9 @@ static void ipod_classic_vdec_reset(DeviceState *dev)
     memset(s->h264, 0, sizeof(s->h264));
     memset(s->mpeg4, 0, sizeof(s->mpeg4));
     s->mpeg4_irqstat = 0;
+    s->jpeg_mode = 0;
+    memset(s->jpeg_quant, 0, sizeof(s->jpeg_quant));
+    s->jpeg_block = 0;
     memset(s->edge, 0, sizeof(s->edge));
     s->pending = 0;
     s->codec = IPOD_VIDEO_NONE;
@@ -383,13 +472,16 @@ static void ipod_classic_vdec_realize(DeviceState *dev, Error **errp)
 
 static const VMStateDescription vmstate_ipod_classic_vdec = {
     .name = TYPE_IPOD_CLASSIC_VDEC,
-    .version_id = 1,
-    .minimum_version_id = 1,
+    .version_id = 2,
+    .minimum_version_id = 2,
     .fields = (VMStateField[]) {
         VMSTATE_UINT32_ARRAY(h264, IPodClassicVDecState,
                              S5L8702_H264_MEM_SIZE / 4),
         VMSTATE_UINT32_ARRAY(mpeg4, IPodClassicVDecState, 0x100 / 4),
         VMSTATE_UINT32(mpeg4_irqstat, IPodClassicVDecState),
+        VMSTATE_UINT32(jpeg_mode, IPodClassicVDecState),
+        VMSTATE_UINT32_ARRAY(jpeg_quant, IPodClassicVDecState, 2 * 64),
+        VMSTATE_UINT32(jpeg_block, IPodClassicVDecState),
         VMSTATE_UINT32_ARRAY(edge, IPodClassicVDecState,
                              S5L8702_EDGE_MEM_SIZE / 4),
         VMSTATE_UINT32(pending, IPodClassicVDecState),

@@ -20,6 +20,7 @@ output.
 
 | File | Contents |
 | --- | --- |
+| `bootflash.py` | boot flash images and Apple firmware on a test disk |
 | `core.py` | QMP, launch, input, screenshots, test disks, profiler control |
 | `screen.py` | screen reading and `goto` navigation |
 | `ipodvm.py` | command line |
@@ -217,6 +218,49 @@ with `--title`. Cmd+S in the window saves the screen as
 `~/Desktop/ipodvm-NAME-YYYYMMDD-HHMMSS.png` and flashes the file name in the
 title; this is separate from `shot` and the run's `shots/`. `--headless` runs
 without a window.
+
+## Start-up screens
+
+`launch` normally starts the OS directly. With `--flash` the VM goes through the
+bootloader and shows the Rockbox messages and the Apple logo:
+
+```sh
+ipodvm flash --updater aupd.bin --bootloader bootloader-ipod6g.ipod --out reprise.nor
+ipodvm launch --firmware build/reprise.bin --disk test.img --flash reprise.nor
+```
+
+- `--updater` takes the [decrypted `aupd`](../../docs/ipod/firmware.md#apple-firmware-for-the-ipod-classic)
+  of firmware 2.0.x. `--bootloader` takes the bootloader of a RepriseOS build.
+- `launch` copies `--firmware` and `loader.bin` to `/Reprise/Firmware` on the run's
+  disk. It looks for `loader.bin` next to `--firmware`; `--loader` names another.
+- When the firmware restarts, the start-up screens show again.
+- `launch` returns when the OS shows its first screen. It stops with an error when
+  the bootloader shows a message for 25 s. `--no-wait` with `shot`
+  catches the screens before it.
+- The image has no serial number and no FireWire ID of an iPod.
+- `--sysinfo` does not go with `--flash`: the boot loader writes that block.
+- With `--drive ce-ata` the bootloader needs a disk with
+  [4096-byte sectors](../../docs/ipod/disks.md#ce-ata).
+
+`--boot-key` holds a key while the iPod starts:
+
+| Key | Starts |
+| --- | --- |
+| none | RepriseOS |
+| `menu` | Apple's firmware |
+| `play` | Rockbox, from `/.rockbox/rockbox.ipod` on the disk |
+
+Apple's boot loader reads the OS from the firmware partition, where it has to be
+decrypted. `ipodvm disk --firmware-partition osos.bin` puts it there.
+
+Without `--bootloader` the flash holds only Apple's boot loader. `launch` then
+puts `--firmware`, a decrypted `osos`, on the firmware partition of the run's
+disk:
+
+```sh
+ipodvm flash --updater aupd.bin --out apple.nor
+ipodvm launch --firmware osos.bin --disk test.img --flash apple.nor
+```
 
 ## TV cable
 

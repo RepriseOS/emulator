@@ -380,6 +380,14 @@ def main():
     p = named('launch', 'boot a RepriseOS CFW image with the complete feature-test configuration')
     p.add_argument('--firmware', required=True, help='reprise.bin under test')
     p.add_argument('--disk', required=True, help='test disk image (cloned, never modified)')
+    p.add_argument('--flash', metavar='FILE',
+                   help='start from this boot flash image (see `ipodvm flash`) with the '
+                        'start-up screens; without a bootloader in it, --firmware is a '
+                        'decrypted Apple osos')
+    p.add_argument('--loader', metavar='FILE',
+                   help='loader.bin for --flash (default: the one next to --firmware)')
+    p.add_argument('--boot-key', choices=sorted(core.KEY_NAMES),
+                   help='hold this key while the iPod starts, with --flash')
     p.add_argument('--layout', help='core/apple/native/layout.h (default: found from cwd)')
     p.add_argument('--title', help='window title (default: name · repo (branch) · session)')
     p.add_argument('--headless', action='store_true',
@@ -441,7 +449,17 @@ def main():
         a.signpost, a.heap, a.symbols, power=a.power, persist=a.persist, battery=a.battery,
         record_audio=a.record_audio, sysinfo=a.sysinfo, qemu_args=a.qemu_arg,
         drive=a.drive, cpu=a.cpu, cpu_mips=a.cpu_mips, tasks=a.tasks,
-        task_entries=a.task_entry, accessory=a.accessory))
+        task_entries=a.task_entry, accessory=a.accessory, flash=a.flash, loader=a.loader,
+        boot_key=a.boot_key))
+
+    p = sub.add_parser('flash', help='build a boot flash image for `launch --flash`')
+    p.add_argument('--updater', required=True, metavar='AUPD',
+                   help='decrypted aupd image of firmware 2.0.x')
+    p.add_argument('--bootloader', metavar='IPOD',
+                   help='Rockbox bootloader-ipod6g.ipod to start first, for RepriseOS')
+    p.add_argument('--out', required=True, help='new boot flash image')
+    p.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
+    p.set_defaults(func=lambda a: core.build_flash(a.updater, a.out, a.bootloader))
 
     p = sub.add_parser('disk', help='clone a test disk and install theme packs')
     p.add_argument('--base', required=True, help='disk image to clone (never modified)')
@@ -451,10 +469,12 @@ def main():
                    help='keep packs already on the base disk')
     p.add_argument('--copy', action='append', default=[], metavar='SRC:/DEST',
                    help='copy a file onto the disk, e.g. build/x.rvx:/Reprise/Extensions/x.rvx')
+    p.add_argument('--firmware-partition', metavar='OSOS',
+                   help='put this decrypted Apple osos on the firmware partition')
     p.add_argument('--json', action='store_true', default=argparse.SUPPRESS)
     p.set_defaults(func=lambda a: core.prepare_disk(
         a.base, a.out, a.themes, not a.keep_themes,
-        [tuple(c.split(':', 1)) for c in a.copy]))
+        [tuple(c.split(':', 1)) for c in a.copy], a.firmware_partition))
 
     p = named('screen', 'read the screen: title, rows, selected row, values')
     p.set_defaults(func=lambda a: screen.screen(a.name))

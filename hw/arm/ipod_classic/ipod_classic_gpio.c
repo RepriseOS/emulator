@@ -9,7 +9,9 @@
  * all zero except pin 86; that is bit-for-bit what create_unimplemented_device()
  * used to return, so nothing else in the machine can have changed behaviour.
  * Pin configuration (PCON, and GPIOCMD folded into it) is kept, and E2/E4
- * drive the "wheel-lines" output to the click wheel; see the header.
+ * drive the "wheel-lines" output to the click wheel; see the header. Pin 0
+ * selects the boot flash on SPI port 0: "flash-cs" is low while the pin is an
+ * output driven low (Rockbox's spi_ce(), "GPIOCMD = 0x0000e | level").
  *
  * GPIOTRACE=1 prints every access with the guest PC, like ATATRACE and
  * LCDTRACE.
@@ -58,6 +60,12 @@ static void gpio_update_wheel_lines(IPodClassicGPIOState *s)
     qemu_set_irq(s->wheel_lines,
                  gpio_function(s, S5L8702_GPIO_WHEEL_A) == S5L8702_GPIO_FUNC_WHEEL &&
                  gpio_function(s, S5L8702_GPIO_WHEEL_B) == S5L8702_GPIO_FUNC_WHEEL);
+}
+
+static void gpio_update_flash_cs(IPodClassicGPIOState *s)
+{
+    qemu_set_irq(s->flash_cs, gpio_function(s, S5L8702_GPIO_FLASH_CS) !=
+                              S5L8702_GPIO_FUNC_LOW);
 }
 
 static uint64_t ipod_classic_gpio_read(void *opaque, hwaddr offset,
@@ -122,6 +130,7 @@ static void ipod_classic_gpio_write(void *opaque, hwaddr offset,
             s->pcon[cmd_group] = (s->pcon[cmd_group] & ~(0xfu << shift)) |
                                  ((value & 0xf) << shift);
             gpio_update_wheel_lines(s);
+            gpio_update_flash_cs(s);
         }
         return;
     }
@@ -136,6 +145,7 @@ static void ipod_classic_gpio_write(void *opaque, hwaddr offset,
     case S5L8702_GPIO_PCON:
         s->pcon[group] = value;
         gpio_update_wheel_lines(s);
+        gpio_update_flash_cs(s);
         break;
     case S5L8702_GPIO_PUNA:
         s->puna[group] = value;
@@ -237,6 +247,7 @@ static void ipod_classic_gpio_reset(DeviceState *dev)
             1u << (S5L8702_GPIO_PIN_CE_ATA % 8);
     }
     gpio_update_wheel_lines(s);
+    gpio_update_flash_cs(s);
 }
 
 static Property ipod_classic_gpio_props[] = {
@@ -255,6 +266,7 @@ static void ipod_classic_gpio_realize(DeviceState *dev, Error **errp)
     sysbus_init_mmio(SYS_BUS_DEVICE(dev), &s->iomem);
     qdev_init_gpio_out_named(dev, &s->wheel_lines, "wheel-lines", 1);
     qdev_init_gpio_out_named(dev, &s->jack, "jack", 1);
+    qdev_init_gpio_out_named(dev, &s->flash_cs, "flash-cs", 1);
     s->jack_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, gpio_jack_back, s);
 }
 
@@ -264,6 +276,7 @@ static int gpio_post_load(void *opaque, int version_id)
         ((IPodClassicGPIOState *)opaque)->jack_empty = false;
     }
     gpio_update_wheel_lines(opaque);
+    gpio_update_flash_cs(opaque);
     return 0;
 }
 

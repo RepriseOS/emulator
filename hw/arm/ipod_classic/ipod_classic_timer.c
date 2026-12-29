@@ -245,7 +245,7 @@ static uint64_t ipod_classic_timer_read(void *opaque, hwaddr offset,
     unsigned ch;
     hwaddr reg;
 
-    if (offset == S5L8702_TIMER_TSTAT) {
+    if (offset == S5L8702_TIMER_TSTAT || offset == S5L8702_TIMER_TSTAT_RO) {
         return s->tstat;
     }
 

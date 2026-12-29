@@ -80,7 +80,7 @@ The mouse works on the iPod classic only.
 
 - FFmpeg decodes the music and videos on the computer. A VM does not test the iPod's own decoders.
 - Code runs at the speed of the computer. `ipodvm launch --cpu ipod` runs it at the speed of an iPod classic.
-- The boot ROM, NAND flash and AES engine of the iPod classic have no model. The machine starts the firmware directly.
+- The boot ROM and NAND flash of the iPod classic have no model. The keys inside its chip are unknown, so firmware has to be decrypted.
 
 Test audio, power use and timing on an iPod before a release.
 

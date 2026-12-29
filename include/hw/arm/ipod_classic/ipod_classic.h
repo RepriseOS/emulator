@@ -37,6 +37,8 @@
 #include "hw/arm/ipod_classic/ipod_classic_uart.h"
 #include "hw/arm/ipod_classic/ipod_classic_tvout.h"
 #include "hw/arm/ipod_classic/ipod_classic_vdec.h"
+#include "hw/arm/ipod_classic/ipod_classic_spi.h"
+#include "hw/arm/ipod_classic/ipod_classic_aes.h"
 
 #define TYPE_IPOD_CLASSIC "iPod-Classic"
 
@@ -71,6 +73,31 @@
  */
 #define BOOTROM_MEM_BASE  0x00000000
 #define BOOTROM_MEM_SIZE  0x00020000
+
+/*
+ * The boot ROM's own address, and the table of functions it offers to Apple's
+ * boot loader. The offsets are the ones the loader's ROM module reads (2.0.5).
+ */
+#define S5L8702_ROM_BASE            0x20000000
+#define S5L8702_ROM_TABLE           0x20
+#define S5L8702_ROM_TABLE_CONTEXT   0x44
+#define S5L8702_ROM_TABLE_PREPARE   0x74
+#define S5L8702_ROM_TABLE_END       0xa0
+/* ASSUMED: a free word at the top of IRAM1. */
+#define S5L8702_ROM_CONTEXT_PTR     0x2203fff8
+
+/*
+ * The boot flash holds an IM3 image at 0x8000: a header, then the first program
+ * the boot ROM starts. Offsets from Rockbox's norboot-target.h and
+ * crypto-s5l8702.h.
+ */
+#define S5L8702_FLASH_TYPE      "sst25vf080b"
+#define S5L8702_NORBOOT_OFFSET  0x8000
+#define S5L8702_IM3_HEADER      0x800
+#define S5L8702_IM3_TYPE        0x07
+#define S5L8702_IM3_PLAIN       2
+#define S5L8702_IM3_ENTRY       0x08
+#define S5L8702_IM3_SIZE        0x0c
 
 /*
  * The peripheral window. The retailOS maps all 768 MB of it as one uncached
@@ -115,6 +142,7 @@
 #define INT_MEM_BASE      0x39C00000   /* INT_BASE, legacy interrupt ctrl */
 #define ECC_MEM_BASE      0x39E00000   /* ECC_BASE */
 #define WHEEL_MEM_BASE    0x3C200000   /* WHEEL_BASE, click wheel */
+#define FLASH_SPI_MEM_BASE 0x3C300000  /* SPIBASE(0), the boot flash */
 #define USBPHYS_MEM_BASE  0x3C400000   /* USB_PHY_BASE */
 #define CLOCK0_MEM_BASE   0x3C500000   /* CLK_BASE */
 #define I2C0_MEM_BASE     0x3C600000   /* IIC_BASE */
@@ -282,6 +310,8 @@ typedef struct {
      */
     hwaddr reset_pc;
     char bootrom_path[1024];
+    /* The boot flash the machine starts from, NULL when it starts elsewhere. */
+    BlockBackend *boot_flash;
     /*
      * Optional 0x120-byte SysInfo block to hand the OS instead of the three
      * fields we synthesise. Firmware 2.0.x needs it: 0x082be27c (2.0.5) wants
