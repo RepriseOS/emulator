@@ -582,9 +582,23 @@ static const uint8_t disp_order[S5L8702_DISP_NORDER][S5L8702_DISP_NLAYER] = {
     { 1, 0, 2 },
 };
 
-/* Draw one blend column. Layers 1..3 share column 1; 3 is taken as the back. */
-static bool disp_draw_column(IPodClassicDispState *s, int column, uint16_t *fb,
-                             unsigned width, unsigned height)
+/*
+ * The layers of column 1, back to front, for each value of bits 15:8 of +0x0d4.
+ * See S5L8702_DISP_ORDER in the header.
+ */
+static const uint8_t disp_column1[S5L8702_DISP_NORDER][3] = {
+    { 1, 2, 3 },
+    { 1, 3, 2 },
+    { 2, 1, 3 },    /* menus, Now Playing */
+    { 3, 1, 2 },
+    { 2, 3, 1 },
+    { 3, 2, 1 },
+};
+
+/* Draw one blend column. Layers 1..3 share column 1. */
+static bool disp_draw_column(IPodClassicDispState *s, int column,
+                             unsigned inner, uint16_t *fb, unsigned width,
+                             unsigned height)
 {
     bool drew = false;
 
@@ -592,8 +606,9 @@ static bool disp_draw_column(IPodClassicDispState *s, int column, uint16_t *fb,
     case 0:
         return disp_draw_layer(s, 0, fb, width, height);
     case 1:
-        for (int k = 3; k >= 1; k--) {
-            drew |= disp_draw_layer(s, k, fb, width, height);
+        for (int i = 0; i < 3; i++) {
+            drew |= disp_draw_layer(s, disp_column1[inner][i], fb, width,
+                                    height);
         }
         return drew;
     default:
@@ -625,9 +640,9 @@ bool ipod_classic_disp_compose(IPodClassicDispState *s, uint16_t *out,
      *
      * DISP_ALPHA=1 stacks the three blend columns in the order +0x0d4 selects
      * and blends the 32-bit layers source-over with their alpha channel. Menus
-     * and Now Playing (order 1) put the video window at the back, layers 1..3
-     * over it and layer 0 in front: layer 0's alpha-0 holes show the video
-     * window's preview background during slides and preview changes, and the
+     * and Now Playing (order 0x201) put the video window at the back, layers 2,
+     * 1 and 3 over it and layer 0 in front: layer 0's alpha-0 holes show the
+     * video window's preview background during preview changes, and the
      * player interface in layer 0 sits over the album art in layer 1. A game
      * selects order 4, which puts its frame in layer 1 in front of the opaque
      * grey surface in layer 0. Layer 4 has no blend register and is drawn in
@@ -643,21 +658,25 @@ bool ipod_classic_disp_compose(IPodClassicDispState *s, uint16_t *out,
      */
     if (disp_alpha_on()) {
         unsigned order = s->reg[S5L8702_DISP_ORDER >> 2] & 0xff;
+        unsigned inner = (s->reg[S5L8702_DISP_ORDER >> 2] >> 8) & 0xff;
 
-        if (order >= S5L8702_DISP_NORDER) {
+        if (order >= S5L8702_DISP_NORDER || inner >= S5L8702_DISP_NORDER) {
             static bool warned;
             if (!warned) {
                 warned = true;
-                qemu_log_mask(LOG_GUEST_ERROR, "s5l8702.disp: layer order %u "
-                              "is not one of the six the firmware uses; "
-                              "drawing order 1\n", order);
+                qemu_log_mask(LOG_GUEST_ERROR, "s5l8702.disp: layer order "
+                              "0x%x is not one the firmware uses; drawing "
+                              "order 0x201\n",
+                              s->reg[S5L8702_DISP_ORDER >> 2]);
             }
             order = 1;
+            inner = 2;
         }
         for (int p = 0; p < S5L8702_DISP_NLAYER; p++) {
             for (int c = 0; c < S5L8702_DISP_NLAYER; c++) {
                 if (disp_order[order][c] == p) {
-                    drew |= disp_draw_column(s, c, fb, width, height);
+                    drew |= disp_draw_column(s, c, inner, fb, width,
+                                             height);
                 }
             }
         }
@@ -676,9 +695,9 @@ bool ipod_classic_disp_compose(IPodClassicDispState *s, uint16_t *out,
             black += fb[i] == 0;
         }
         fprintf(stderr, "DISPTRACE frame t=%" PRId64 "us black=%u ctrl=0x%08x "
-                "order=%u", now / 1000, black,
+                "order=0x%x", now / 1000, black,
                 s->reg[S5L8702_DISP_CONTROL >> 2],
-                s->reg[S5L8702_DISP_ORDER >> 2] & 0xff);
+                s->reg[S5L8702_DISP_ORDER >> 2]);
         for (int k = 0; k < S5L8702_DISP_NSLOTS; k++) {
             hwaddr b = S5L8702_DISP_SLOT_BASE + k * S5L8702_DISP_SLOT_STEP;
             uint32_t pos = s->reg[(b + S5L8702_DISP_SLOT_POS) >> 2];

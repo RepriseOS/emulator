@@ -76,7 +76,8 @@
  *  +0x0c0  (V) SOURCE ADDRESS, slot 4  /
  *  +0x0d4  (V,M) WINDOW ORDER, (order | b << 8). The low byte selects which
  *          blend register each blend column gets; see S5L8702_DISP_ORDER below.
- *          Bits 15:8 are UNDETERMINED (2 on menus, 0 in a game).
+ *          Bits 15:8 order layers 1..3 inside their column (2 on menus, 0 in
+ *          a game).
  *  +0x0d8, +0x0e0, +0x0e8  (V,M) THE THREE BLEND REGISTERS, one per stacking
  *          position, indexed by the window order rather than by window.
  *            bits 31:28 and 15:12  blend mode, DisplayPipe_SetWindowBlendMode
@@ -304,6 +305,15 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicDispState, IPOD_CLASSIC_DISP)
  * 1 the video window is at the back, where layer 0's alpha-0 holes show it,
  * and the player interface in layer 0 is in front of the album art in layer 1.
  * With order 4 a game's frame in layer 1 covers the grey surface in layer 0.
+ *
+ * Bits 15:8 order layers 1..3 among themselves. (V) 0x082837e8 takes the five
+ * windows front to back and picks both bytes. For 1..3 it picks 0 for the order
+ * 3 2 1, 1 for 2 3 1, 2 for 3 1 2, 3 for 2 1 3, 4 for 1 3 2 and 5 for 1 2 3.
+ * INFERRED: the list is front to back, because its low bytes then agree with
+ * the order table above. It picks 1 for "0 .. 4" and 4 for "4 .. 0", window 4
+ * being the video window there. UI_FinishTransition (0x081798ec) asks for
+ * 0 3 1 2 4, UI_TransitionToLayout (0x0817518c) for 3 1 2 0 4 on a push and
+ * UI_AnimateInstanceIn (0x081774c8) for 3 1 2 4 0 towards Now Playing.
  */
 #define S5L8702_DISP_ORDER       0x0d4
 #define S5L8702_DISP_NORDER      6
