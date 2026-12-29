@@ -39,6 +39,7 @@
  *     present), the INT2 EXTON3 edges and the identify resistor on ADCIN1.
  *     The accessory's supply is HCLDO, which the model reports on or off
  *     from HCLDOENA bit 0.
+ *   - The RTC alarm, RTCSCA..RTCYRA (see pmu_update_alarm).
  *   - The INT output, on SoC GPIO 0x7b (see pmu_update_irq).
  *
  * WHAT IS NOT
@@ -74,8 +75,11 @@
 #include "qemu/module.h"
 #include "hw/i2c/i2c.h"
 #include "hw/irq.h"
+#include "qemu/bcd.h"
+#include "qemu/timer.h"
 #include "migration/vmstate.h"
 #include "sysemu/rtc.h"
+#include "sysemu/sysemu.h"
 #include "hw/arm/ipod_classic/ipod_classic_pmu.h"
 
 /*
@@ -159,6 +163,63 @@ static void pmu_update_irq(IPodClassicPMUState *s)
         pending |= s->reg[PCF5063X_REG_INT1 + i] & ~s->reg[PCF5063X_REG_INT1M + i];
     }
     qemu_set_irq(s->irq, !pending);
+}
+
+static bool pmu_bcd_valid(uint8_t v, int min, int max)
+{
+    return (v & 0x0f) <= 9 && (v >> 4) <= 9 && from_bcd(v) >= min &&
+           from_bcd(v) <= max;
+}
+
+/*
+ * The RTC alarm latches INT1 ALARM when the clock reaches the date in
+ * RTCSCA..RTCYRA. Firmware 2.0.5 (0x083641c8) writes 0xaa to the year first,
+ * which is no date and keeps the alarm quiet while it writes the rest, then 7
+ * to the weekday, then the date, with the year last. The model follows a full
+ * date and leaves the weekday out. An alarm that falls due between savevm and
+ * loadvm is lost.
+ */
+static void pmu_update_alarm(IPodClassicPMUState *s)
+{
+    const uint8_t *a = &s->reg[PCF5063X_REG_RTCSCA];
+    struct tm tm = {}, clock;
+    int64_t seconds;
+
+    timer_del(s->alarm);
+    if (!pmu_bcd_valid(a[0], 0, 59) || !pmu_bcd_valid(a[1], 0, 59) ||
+        !pmu_bcd_valid(a[2], 0, 23) || !pmu_bcd_valid(a[4], 1, 31) ||
+        !pmu_bcd_valid(a[5], 1, 12) || !pmu_bcd_valid(a[6], 0, 99)) {
+        return;
+    }
+    tm.tm_sec = from_bcd(a[0]);
+    tm.tm_min = from_bcd(a[1]);
+    tm.tm_hour = from_bcd(a[2]);
+    tm.tm_mday = from_bcd(a[4]);
+    tm.tm_mon = from_bcd(a[5]) - 1;
+    tm.tm_year = from_bcd(a[6]) + 100;
+    qemu_get_timedate(&clock, 0);
+    seconds = mktimegm(&tm) - mktimegm(&clock);
+    if (getenv("PMUTRACE")) {
+        fprintf(stderr, "PMUTRACE: alarm %02x-%02x-%02x %02x:%02x:%02x, in %"
+                PRId64 " s\n", a[6], a[5], a[4], a[2], a[1], a[0], seconds);
+    }
+    if (seconds >= 0) {
+        int64_t now = qemu_clock_get_ms(rtc_clock);
+
+        timer_mod(s->alarm, now - now % 1000 + seconds * 1000);
+    }
+}
+
+static void pmu_alarm_reached(void *opaque)
+{
+    IPodClassicPMUState *s = opaque;
+
+    if (getenv("PMUTRACE")) {
+        fprintf(stderr, "PMUTRACE: alarm reached\n");
+    }
+    /* Latches in INT1 until the firmware reads it (read to clear). */
+    s->reg[PCF5063X_REG_INT1] |= PCF5063X_INT1_ALARM;
+    pmu_update_irq(s);
 }
 
 void ipod_classic_pmu_set_power(IPodClassicPMUState *s, IPodClassicPMUPower power)
@@ -423,6 +484,10 @@ static void pmu_reg_write(IPodClassicPMUState *s, uint8_t addr, uint8_t val)
         s->reg[addr] = val;
         pmu_update_irq(s);
         return;
+    case PCF5063X_REG_RTCSCA ... PCF5063X_REG_RTCYRA:
+        s->reg[addr] = val;
+        pmu_update_alarm(s);
+        return;
     default:
         s->reg[addr] = val;
         return;
@@ -522,6 +587,7 @@ static void ipod_classic_pmu_reset(DeviceState *dev)
     s->addr_saved = 0;
     s->wrote_data = false;
     pmu_start_adc(s);
+    pmu_update_alarm(s);
 
     /*
      * THE HOLD SWITCH, and it is not decoration: with this bit at zero every
@@ -597,14 +663,27 @@ static void ipod_classic_pmu_init(Object *obj)
     s->hold = false;
     s->battery_raw = pmu_initial_battery();
     pmu_initial_accessory(s);
+    s->alarm = timer_new_ms(rtc_clock, pmu_alarm_reached, s);
     qdev_init_gpio_out_named(DEVICE(obj), &s->irq, "irq", 1);
     qdev_init_gpio_out_named(DEVICE(obj), &s->vbus, "vbus", 1);
+}
+
+static void ipod_classic_pmu_finalize(Object *obj)
+{
+    timer_free(IPOD_CLASSIC_PMU(obj)->alarm);
+}
+
+static int ipod_classic_pmu_post_load(void *opaque, int version_id)
+{
+    pmu_update_alarm(opaque);
+    return 0;
 }
 
 static const VMStateDescription vmstate_ipod_classic_pmu = {
     .name = TYPE_IPOD_CLASSIC_PMU,
     .version_id = 5,
     .minimum_version_id = 5,
+    .post_load = ipod_classic_pmu_post_load,
     .fields = (VMStateField[]) {
         VMSTATE_I2C_SLAVE(parent_obj, IPodClassicPMUState),
         VMSTATE_UINT8_ARRAY(reg, IPodClassicPMUState, S5L8702_PMU_NUM_REGS),
@@ -638,6 +717,7 @@ static const TypeInfo ipod_classic_pmu_info = {
     .parent        = TYPE_I2C_SLAVE,
     .instance_size = sizeof(IPodClassicPMUState),
     .instance_init = ipod_classic_pmu_init,
+    .instance_finalize = ipod_classic_pmu_finalize,
     .class_init    = ipod_classic_pmu_class_init,
 };
 

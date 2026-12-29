@@ -61,6 +61,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicPMUState, IPOD_CLASSIC_PMU)
 #define PCF5063X_REG_ADCS3     0x57
 #define PCF5063X_REG_RTCSC     0x59
 #define PCF5063X_REG_RTCMT     0x5e
+#define PCF5063X_REG_RTCSCA    0x60   /* alarm, same order as RTCSC */
+#define PCF5063X_REG_RTCYRA    0x66
 #define PCF50635_REG_INT6      0x85
 #define PCF50635_REG_INT6M     0x86
 #define PCF50635_REG_GPIOSTAT  0x87
@@ -106,6 +108,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicPMUState, IPOD_CLASSIC_PMU)
 #define PCF5063X_INT1_ADPREM      0x02
 #define PCF5063X_INT1_USBINS      0x04
 #define PCF5063X_INT1_USBREM      0x08
+#define PCF5063X_INT1_ALARM       0x40   /* the RTC reached the alarm time */
 
 /*
  * USB power is EXTON2, an on/off-controller input, as firmware 2.0.5 reads it.
@@ -208,6 +211,8 @@ struct IPodClassicPMUState {
     qemu_irq irq;
     /* High while USB power is in: VBUS for the USB PHY and OTG core. */
     qemu_irq vbus;
+    /* The RTC alarm; see pmu_update_alarm. */
+    QEMUTimer *alarm;
 };
 
 /*
