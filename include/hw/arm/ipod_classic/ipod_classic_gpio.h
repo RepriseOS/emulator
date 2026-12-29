@@ -115,6 +115,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicGPIOState, IPOD_CLASSIC_GPIO)
 #define S5L8702_GPIO_CMD        0x200
 
 #define S5L8702_GPIO_FUNC_WHEEL 2
+#define S5L8702_GPIO_FUNC_LOW   0xe             /* output, driven low */
+#define S5L8702_GPIO_FLASH_CS   0
 #define S5L8702_GPIO_WHEEL_A    (14 * 8 + 2)    /* E2 */
 #define S5L8702_GPIO_WHEEL_B    (14 * 8 + 4)    /* E4 */
 
@@ -143,6 +145,8 @@ struct IPodClassicGPIOState {
     qemu_irq wheel_lines;
     /* Pin 86 again, for the EIC. */
     qemu_irq jack;
+    /* Chip select of the boot flash, active low. */
+    qemu_irq flash_cs;
     QEMUTimer *jack_timer;
     /* Nothing is in the jack. Survives a reset: nobody touched the plug. */
     bool jack_empty;

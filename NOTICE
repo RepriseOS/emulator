@@ -33,6 +33,10 @@ Third-party work included or built upon:
   The CE-ATA disk (hw/arm/ipod_classic/ipod_classic_sdci.c) is based on its
   register map by Marcoen Hirschberg and Bart van Adrichem and its disk driver
   by Dave Chapman, Michael Sparmann and Solomon Peachy.
+  The start from the boot flash (ipod_classic_spi.c, ipod_classic_aes.c,
+  ipod_classic.c and tools/ipodvm/bootflash.py) follows the same register map and
+  the flash, SPI and AES drivers of the S5L8702 by Michael Sparmann. It also
+  follows the bootloader by Dave Chapman and tools/scramble.c by Björn Stenberg.
   No Rockbox code is compiled into QEMU. Some comments quote single lines,
   and tools/ipod_classic/tests/timer_audit.c adapts one function.
   GPL-2.0-or-later.

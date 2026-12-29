@@ -333,6 +333,7 @@ struct IPodClassicWheelState {
     /* The physical wheel. */
     uint32_t position;      /* 0 .. S5L8702_WHEEL_POSITIONS - 1 */
     uint32_t buttons;       /* five bits, S5L8702_WHEEL_BTN_* */
+    uint32_t held;          /* keys down on the host, in the bits of `buttons` */
     bool touched;
     /*
      * Whether the guest has already been told about this gesture at the

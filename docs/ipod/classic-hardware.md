@@ -31,15 +31,17 @@ engine. Their registers come from Apple's firmware.
 | `0x38700000` | ATA controller | 29 | `ipod_classic_ata.c`, `ipod_classic_disk_timing.c` |
 | `0x38900000` | display pipe: layers, gamma, colour | | `ipod_classic_disp.c` |
 | `0x38B00000` | SDCI: the CE-ATA disk | 44 | `ipod_classic_sdci.c`, `ipod_classic_disk_timing.c` |
+| `0x38C00000` | AES | | `ipod_classic_aes.c` |
 | `0x38E00000`, `0x38E01000` | interrupt controllers, PL192 | | `hw/intc/pl192.c` |
 | `0x38E02000` | edge interrupts of the video decoders | | `ipod_classic_vdec.c` |
 | `0x39100000`, `0x39200000`, `0x39300000` | TV out: scaler, mixer, encoder | 30 | `ipod_classic_tvout.c` |
-| `0x39600000` | MPEG-4 decoder | 45 | `ipod_classic_vdec.c`, `ipod_classic_hle_video.c` |
+| `0x39600000` | MPEG-4 and JPEG decoder | 45 | `ipod_classic_vdec.c`, `ipod_classic_hle_video.c` |
 | `0x39800000` | H.264 decoder | 35 | `ipod_classic_vdec.c`, `ipod_classic_hle_video.c` |
 | `0x39900000` | DMA controller 1, PL080 | 17 | `hw/dma/pl080.c` |
 | `0x39A00000` | external interrupts | 0 to 3, 31 to 33 | `ipod_classic_eic.c` |
 | `0x3C100000` | random numbers | | `ipod_classic.c` |
 | `0x3C200000` | click wheel | 23 | `ipod_classic_wheel.c` |
+| `0x3C300000` | SPI 0 with the boot flash, an SST25VF080B; only with `-drive if=mtd` | | `ipod_classic_spi.c` |
 | `0x3C400000` | USB PHY | | `ipod_classic_usb_phy.c` |
 | `0x3C500000` | clocks | | `ipod_classic_clk.c` |
 | `0x3C600000` | I2C 0 | 21 | `ipod_classic_i2c.c` |
@@ -65,9 +67,8 @@ names come from Rockbox and the freemyipod wiki.
 |---|---|
 | `0x38100000` | memory interface |
 | `0x38A00000`, `0x38A02000` | NAND controller and its error correction |
-| `0x38C00000` | AES |
 | `0x39000000`, `0x3F000000` | CalmADM2E audio DSP |
-| `0x3C300000`, `0x3CE00000`, `0x3D200000` | SPI 0, 1 and 2 |
+| `0x3CE00000`, `0x3D200000` | SPI 1 and 2 |
 | `0x3C800000` | watchdog |
 | `0x3C900000` | I2C 1 |
 | `0x3CB00000` | S/PDIF |
@@ -75,8 +76,7 @@ names come from Rockbox and the freemyipod wiki.
 | `0x3D100000` | chip ID |
 
 UART ports 1 to 3 and the rest of `0x38000000` to `0x3FFFFFFF` also read as
-zero. The JPEG decoder is part of the MPEG-4 block and has no model. It never
-reports a finished picture.
+zero.
 
 Some placeholders in `ipod_classic.h` use the names Rockbox has for the older
 S5L8700 and S5L8701: `spi0`, `adc`, `rtc`, `fmc`, `int`, `usb-hc` and `usb-fc`. The
@@ -84,10 +84,46 @@ clock and the battery converter of the iPod classic are in the PCF50635.
 
 ## Start-up
 
-The boot ROM is at `0x20000000` and appears at 0 after a reset. The machine maps
-`bootrom=` at 0. It starts the firmware directly. The parameters the boot ROM
-leaves at `0x2203FF00` hold a pointer to a SysInfo block. The machine puts the
-block below that address:
+The machine starts in one of two ways.
+
+### From the boot flash
+
+An iPod classic keeps its boot loader and the pictures of the start-up screens in
+a flash chip of 1 MB. The machine starts from an image of that chip:
+
+1. The machine copies the program at `0x8000` to internal RAM 0 and starts it.
+   Its header goes to internal RAM 1. The boot ROM does this on an iPod.
+2. With RepriseOS this program is the Rockbox bootloader. It reads the keys,
+   shows its messages and loads `reprise.bin` and `loader.bin` from the disk.
+3. Apple's boot loader draws the Apple logo and starts the OS. It writes the
+   SysInfo block from the values in the flash.
+
+`ipodvm flash` builds an image, see
+[Start-up screens](../../tools/ipodvm/README.md#start-up-screens).
+
+| Address in the flash | Contents |
+|---|---|
+| `0x0` | SysCfg: serial number, hardware version, codec |
+| `0x8000` | the first program, behind a header of `0x800` bytes |
+| behind it, at the next multiple of `0x1000` | Apple's boot loader, when the first program is Rockbox |
+| below `0xffe00` | disk mode, diagnostics and five pictures |
+| `0xffe00` | directory of those files; an empty entry ends it |
+
+- The programs have to be decrypted. The keys are inside the chip and the AES
+  model does not have them. It copies data that needs such a key.
+- `SHA1_ZERO=1` has to be set for images without a signature.
+- Apple's boot loader calls functions of the boot ROM through a table at
+  `0x20000020`. The machine provides the one that accepts an OS image. The ones
+  for the USB recovery mode do nothing.
+- A restart runs the whole start-up again. Internal RAM keeps its contents.
+- The boot loader draws straight to the screen. The display pipe takes over when
+  the OS shows its first screen.
+
+### Directly
+
+With `-kernel` the machine starts the OS without a boot loader. `bootrom=` is
+mapped at 0. The parameters the boot ROM leaves at `0x2203FF00` hold a pointer
+to a SysInfo block. The machine puts the block below that address:
 
 | Offset | Field | Default |
 |---|---|---|
@@ -133,7 +169,10 @@ to the memory the firmware chose. Guest time stops while the model waits for
 The firmware changes the picture on the screen after a pulse from the LCD panel.
 The model sends that pulse 60 times per second on GPIO `0x37`.
 
-TODO: JPEG decoding.
+The boot loader decodes the Apple logo with the JPEG part of the MPEG-4 block. The
+model computes those pictures itself, without `ffmpeg`.
+
+TODO: JPEG decoding for the OS.
 
 ## TV out
 
@@ -178,6 +217,7 @@ TODO: interlacing, the fifth mixer window, and the encoder's filters.
 | `flash` disk profile | typical adapter figures |
 | screen refresh | 60 Hz; not measured |
 | time to decode a video frame | 1 ms; not measured |
+| buttons held during start-up | the wheel reports them when the firmware asks; inferred from Rockbox's bootloader |
 | display layer 4 | in front of all others; inferred from the debug bar of firmware 2.0.5 |
 | colour order of MPEG-4 pictures | Cb before Cr; not measured |
 | TV picture | no filter in the scaler, windows always above the video; not compared with a TV |

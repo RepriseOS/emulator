@@ -501,6 +501,19 @@ static void wheel_mouse_event(void *opaque, int dx, int dy, int dz,
     }
 }
 
+/* The button a key stands for, or 0. */
+static uint32_t wheel_key_button(int keycode)
+{
+    switch (keycode & 0x7f) {
+    case KEY_ENTER: return S5L8702_WHEEL_BTN_SELECT;
+    case KEY_W:     return S5L8702_WHEEL_BTN_MENU;
+    case KEY_A:     return S5L8702_WHEEL_BTN_LEFT;
+    case KEY_D:     return S5L8702_WHEEL_BTN_RIGHT;
+    case KEY_S:     return S5L8702_WHEEL_BTN_PLAY;
+    default:        return 0;
+    }
+}
+
 static void wheel_key_event(void *opaque, int keycode)
 {
     IPodClassicWheelState *s = opaque;
@@ -524,9 +537,16 @@ static void wheel_key_event(void *opaque, int keycode)
 
     /*
      * With E2/E4 parked the wheel controller is cut off from the SoC, so the
-     * key is lost; the wake line above still reaches the EIC, which is how a
-     * key wakes the SoC from standby.
+     * press is lost; the wake line above still reaches the EIC, which is how a
+     * key wakes the SoC from standby. The chip still knows that the button is
+     * down, see wheel_set_lines().
      */
+    bit = wheel_key_button(keycode);
+    if (released) {
+        s->held &= ~bit;
+    } else {
+        s->held |= bit;
+    }
     if (!s->lines) {
         if (wheel_trace_on() && wheeltrace >= 2) {
             fprintf(stderr, "WHEELTRACE %" PRId64 " ms: key 0x%02x dropped, "
@@ -537,12 +557,6 @@ static void wheel_key_event(void *opaque, int keycode)
     }
 
     switch (keycode & 0x7f) {
-    case KEY_ENTER: bit = S5L8702_WHEEL_BTN_SELECT; break;
-    case KEY_W:     bit = S5L8702_WHEEL_BTN_MENU;   break;
-    case KEY_A:     bit = S5L8702_WHEEL_BTN_LEFT;   break;
-    case KEY_D:     bit = S5L8702_WHEEL_BTN_RIGHT;  break;
-    case KEY_S:     bit = S5L8702_WHEEL_BTN_PLAY;   break;
-
     case KEY_Q:
     case KEY_E:
         /*
@@ -557,10 +571,12 @@ static void wheel_key_event(void *opaque, int keycode)
         return;
 
     default:
-        return;
+        break;
     }
 
-    wheel_button(s, bit, !released);
+    if (bit) {
+        wheel_button(s, bit, !released);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -687,7 +703,7 @@ static void ipod_classic_wheel_reset(DeviceState *dev)
     s->fifo_head = 0;
     s->fifo_len = 0;
     s->position = 0;
-    s->buttons = 0;
+    s->buttons = s->held;       /* a finger does not notice a reset */
     s->touched = false;
     s->armed = false;
     s->untouch_at = 0;
@@ -704,13 +720,20 @@ static void ipod_classic_wheel_reset(DeviceState *dev)
 /*
  * The wheel lines changing state. Parking them stops the wheel controller
  * (Rockbox's hold path writes WHEEL00 = 0 next to it), so whatever was owed to
- * the guest is dropped with it, and the wheel comes back untouched with no
- * button down.
+ * the guest is dropped with it, and the wheel comes back untouched.
+ *
+ * A key that is down when the lines come back is in the reply to the buttons
+ * command. Rockbox's bootloader reads the start-up choice that way
+ * (s5l_clickwheel_init in button-clickwheel.c). That the chip keeps track of
+ * its buttons while the lines are parked is inferred from this.
  */
 static void wheel_set_lines(void *opaque, int n, int level)
 {
     IPodClassicWheelState *s = opaque;
 
+    if (level && !s->lines) {
+        s->buttons = s->held;
+    }
     s->lines = level;
     if (!level) {
         s->evq_head = 0;
@@ -808,8 +831,8 @@ static const VMStateDescription vmstate_ipod_classic_wheel = {
     /*
      * Nothing migrates this machine today, so old formats are not kept alive.
      */
-    .version_id = 4,
-    .minimum_version_id = 4,
+    .version_id = 5,
+    .minimum_version_id = 5,
     .post_load = wheel_post_load,
     .fields = (VMStateField[]) {
         VMSTATE_UINT32(con, IPodClassicWheelState),
@@ -824,6 +847,7 @@ static const VMStateDescription vmstate_ipod_classic_wheel = {
         VMSTATE_UINT32(fifo_len, IPodClassicWheelState),
         VMSTATE_UINT32(position, IPodClassicWheelState),
         VMSTATE_UINT32(buttons, IPodClassicWheelState),
+        VMSTATE_UINT32(held, IPodClassicWheelState),
         VMSTATE_BOOL(touched, IPodClassicWheelState),
         VMSTATE_BOOL(armed, IPodClassicWheelState),
         VMSTATE_INT64(untouch_at, IPodClassicWheelState),

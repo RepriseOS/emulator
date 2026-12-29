@@ -19,6 +19,10 @@ Set these at start-up with `-M iPod-Classic,name=value`:
 
 `-M iPod-Classic,help` does not list them.
 
+`-drive if=mtd,format=raw,file=flash.nor` attaches a boot flash of 1 MB. The
+machine starts from it when there is no `-kernel` and no `bootrom`. See
+[Start-up](classic-hardware.md#start-up).
+
 Set these with QMP or the monitor while the VM runs, for example
 `qom-set /machine hold true`. `-M` rejects them. The last column gives the way
 to choose the value at start-up.

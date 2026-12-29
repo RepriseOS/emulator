@@ -24,7 +24,7 @@
 #define TYPE_IPOD_CLASSIC_TIMER "s5l8702.timer"
 OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicTimerState, IPOD_CLASSIC_TIMER)
 
-#define S5L8702_TIMER_MEM_SIZE  0x11C
+#define S5L8702_TIMER_MEM_SIZE  0x10004
 
 #define S5L8702_NUM_TIMERS      8    /* A..H */
 #define S5L8702_NUM_TIMERS_16   4    /* A..D, the 16-bit ones */
@@ -66,6 +66,13 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicTimerState, IPOD_CLASSIC_TIMER)
 
 /* Shared status register for the 32-bit timers. */
 #define S5L8702_TIMER_TSTAT     0x118
+
+/*
+ * The same status, read-only. The interrupt handler of Apple's boot loader reads
+ * it here and writes the value to TSTAT to acknowledge it (S5L8900Timer module
+ * of the 2.0.5 loader). INFERRED from that handler: no other source has it.
+ */
+#define S5L8702_TIMER_TSTAT_RO  0x10000
 
 /*
  * CON bits. The three interrupt enables sit at 12..14 (INT0, INT1, INTOVF).

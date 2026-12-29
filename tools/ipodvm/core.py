@@ -22,6 +22,8 @@ import sys
 import time
 import zlib
 
+import bootflash
+
 TOOL = Path(__file__).resolve().parent
 QEMU_ROOT = TOOL.parent.parent
 QEMU = QEMU_ROOT / 'build/qemu-system-arm'
@@ -60,6 +62,17 @@ MAX_ANIMATED = 0.5
 KEY_NAMES = {'select': 'ret', 'menu': 'w', 'up': 'q', 'down': 'e',
              'prev': 'a', 'next': 'd', 'play': 's'}
 VALID_KEYS = set(KEY_NAMES) | set(KEY_NAMES.values())
+
+# --boot-key: how long the key stays down from power-on. The Rockbox bootloader
+# reads the keys once, in its first two seconds.
+BOOT_KEY_SECONDS = 3.0
+# A bootloader message that stays for this long is an error. Loading the firmware
+# from a slow disk keeps one up for a few seconds.
+BOOT_MESSAGE_WAIT = 25.0
+
+# The display pipe's control register: a bit for each of its five layers and one
+# for the video window (S5L8702_DISP_CONTROL in ipod_classic_disp.h).
+DISPLAY_CONTROL, DISPLAY_LAYERS = 0x38900008, 0xfc
 
 # Firmware 2.0.5 standby: after about two minutes idle on battery or USB power
 # 0x22002dcc gates the clocks and halts in WFI at 0x22002e70 (QEMU reports the
@@ -521,6 +534,12 @@ def is_blank(frame):
     return rgb.count(0) == len(rgb)
 
 
+def is_text_screen(frame):
+    """Whether most of the frame is black, like the messages of the bootloader."""
+    rgb = frame[2]
+    return rgb.count(0) > len(rgb) * 0.8
+
+
 def is_panic(frame):
     width, height, rgb = frame
 
@@ -772,32 +791,59 @@ def fat_offset(disk):
     raise Failure(f'{disk}: no FAT32 volume found')
 
 
-def prepare_disk(base, out, themes=None, clean=True, copies=()):
+def mtools(*command, check=True):
+    """Run an mtools program on an iPod volume, whose media byte is 0xf2.
+
+    mmd asks how to resolve an existing folder on the controlling terminal, even
+    with stdin redirected, so every mmd call passes `-D s` (skip).
+    """
+    return subprocess.run(command, env=dict(os.environ, MTOOLS_SKIP_CHECK='1'),
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, check=check)
+
+
+def need_mtools():
+    for tool in ('mcopy', 'mmd', 'mdeltree', 'mdir'):
+        if not shutil.which(tool):
+            raise Failure(f'{tool} not found; install mtools (brew install mtools)')
+
+
+def copy_files(disk, copies):
+    """Copy `(source, "/path/on/disk")` pairs onto `disk`; missing folders are created."""
+    volume, installed = f'{disk}@@{fat_offset(disk)}', []
+    for source, destination in copies:
+        source = Path(source).expanduser().resolve()
+        if not source.is_file():
+            raise Failure(f'{source} is not a file')
+        parts = destination.strip('/').split('/')
+        folder = '::'
+        for part in parts[:-1]:
+            folder += f'/{part}'
+            mtools('mmd', '-D', 's', '-i', volume, folder, check=False)
+        try:
+            mtools('mcopy', '-o', '-i', volume, str(source), f'{folder}/{parts[-1]}')
+        except subprocess.CalledProcessError as error:
+            raise Failure(f'could not copy {source} to {destination}: {error.stderr.strip()}')
+        installed.append('/' + '/'.join(parts))
+    return installed
+
+
+def prepare_disk(base, out, themes=None, clean=True, copies=(), osos=None):
     """Clone `base` to `out`, install theme packs from `themes` and copy `copies`.
 
     `themes` mirrors the device's /themes tree (classic/default.bin,
     classic/dark.bin, <id>/theme.bin, ...); only .bin files are copied, as the
     installer does. With `clean`, existing /themes entries are removed first so
     stale packs from older catalogs cannot be discovered. `copies` are
-    `(source, "/path/on/disk")` pairs; missing folders are created.
+    `(source, "/path/on/disk")` pairs; missing folders are created. `osos` is
+    a decrypted firmware image for the firmware partition.
     """
     base, out = Path(base).expanduser().resolve(), Path(out).expanduser().resolve()
     if base == out:
         raise Failure('output must differ from the base disk')
-    for tool in ('mcopy', 'mmd', 'mdeltree', 'mdir'):
-        if not shutil.which(tool):
-            raise Failure(f'{tool} not found; install mtools (brew install mtools)')
+    need_mtools()
     out.unlink(missing_ok=True)
     clone_file(base, out)
     volume = f'{out}@@{fat_offset(out)}'
-    env = dict(os.environ, MTOOLS_SKIP_CHECK='1')   # iPod media byte 0xf2
-
-    # mmd asks how to resolve an existing folder on the controlling terminal,
-    # even with stdin redirected, so every mmd call passes `-D s` (skip).
-    def mtools(*command, check=True):
-        return subprocess.run(command, env=env, stdin=subprocess.DEVNULL, capture_output=True,
-                              text=True, check=check)
-
     installed = []
     if themes:
         themes = Path(themes).expanduser().resolve()
@@ -821,18 +867,79 @@ def prepare_disk(base, out, themes=None, clean=True, copies=()):
                 mtools('mmd', '-D', 's', '-i', volume, folder, check=False)
             mtools('mcopy', '-o', '-i', volume, str(pack), f'{folder}/{relative.name}')
             installed.append(f'/themes/{relative.as_posix()}')
-    for source, destination in copies:
-        source = Path(source).expanduser().resolve()
-        if not source.is_file():
-            raise Failure(f'{source} is not a file')
-        parts = destination.strip('/').split('/')
-        folder = '::'
-        for part in parts[:-1]:
-            folder += f'/{part}'
-            mtools('mmd', '-D', 's', '-i', volume, folder, check=False)
-        mtools('mcopy', '-o', '-i', volume, str(source), f'{folder}/{parts[-1]}')
-        installed.append('/' + '/'.join(parts))
+    installed += copy_files(out, copies)
+    if osos:
+        try:
+            bootflash.install_firmware(out, Path(osos).expanduser())
+        except bootflash.FlashError as error:
+            raise Failure(str(error))
+        installed.append('osos on the firmware partition')
     return {'disk': str(out), 'fat_offset': fat_offset(out), 'installed': installed}
+
+
+def build_flash(updater, out, bootloader=None):
+    """Write a boot flash image for `launch --flash`."""
+    try:
+        return bootflash.build(updater, out, bootloader)
+    except bootflash.FlashError as error:
+        raise Failure(str(error))
+
+
+def find_loader(flash, firmware, loader, disk):
+    """The loader.bin that goes with `firmware`, or None when Apple's boot loader is
+    first in the flash and starts `firmware` from the firmware partition.
+
+    Checks what `install_boot_files` needs, before a run is touched.
+    """
+    try:
+        if not bootflash.has_bootloader(flash):
+            if loader:
+                raise Failure('this boot flash has no Rockbox bootloader, which reads '
+                              'loader.bin')
+            bootflash.firmware_place(disk, bootflash.plain_firmware(firmware))
+            return None
+    except bootflash.FlashError as error:
+        raise Failure(str(error))
+    loader = Path(loader).expanduser().resolve() if loader else firmware.with_name('loader.bin')
+    if not loader.is_file():
+        raise Failure(f'{loader} not found; pass the loader.bin of this firmware')
+    need_mtools()
+    fat_offset(disk)
+    return loader
+
+
+def install_boot_files(run, flash, firmware, loader):
+    """Copy the boot flash to the run, and put `firmware` where it starts from: the
+    RepriseOS folder of the run's disk with `loader`, else the firmware partition.
+    """
+    disk = run / 'disk.img'
+    if loader:
+        copy_files(disk, [(firmware, '/Reprise/Firmware/reprise.bin'),
+                          (loader, '/Reprise/Firmware/loader.bin')])
+    else:
+        bootflash.install_firmware(disk, firmware)
+    shutil.copyfile(flash, run / 'flash.nor')
+
+
+def hold_boot_key(qmp, key):
+    """Start a paused machine with `key` down, and let go after BOOT_KEY_SECONDS.
+
+    QEMU takes keys only while the machine runs, so the key goes down right after
+    the start, before the bootloader has set up the screen.
+    """
+    def send(down):
+        qmp.execute('input-send-event', {'events': [{'type': 'key', 'data': {
+            'down': down, 'key': {'type': 'qcode', 'data': key}}}]})
+    qmp.cont()
+    send(True)
+    time.sleep(BOOT_KEY_SECONDS)
+    send(False)
+
+
+def display_layers(qmp):
+    """The enabled layers of the display pipe. The start-up screens use none."""
+    reply = qmp.hmp(f'xp /1wx {DISPLAY_CONTROL:#x}')
+    return int(reply.split(':')[1], 16) & DISPLAY_LAYERS
 
 
 # ---- lifecycle -------------------------------------------------------------
@@ -842,7 +949,8 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
            timeline=None, signpost=False, heap=None, symbols=None, cwd=None,
            power='adapter', persist=False, battery=None, record_audio=False,
            sysinfo=None, qemu_args=None, drive=None, cpu=None, cpu_mips=None,
-           tasks=None, task_entries=None, accessory=None):
+           tasks=None, task_entries=None, accessory=None, flash=None, loader=None,
+          boot_key=None):
     """Start a VM; with `wait`, return once the first screen is stable."""
     cwd = Path(cwd or Path.cwd())
     firmware = Path(firmware).expanduser().resolve()
@@ -851,10 +959,21 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
         sysinfo = Path(sysinfo).expanduser().resolve()
         if not sysinfo.is_file() or sysinfo.stat().st_size != 0x120:
             raise Failure(f'{sysinfo} must be a 0x120-byte SysInfo block')
+    if flash is None and (loader or boot_key):
+        raise Failure('a loader and a boot key need a boot flash')
+    if flash is not None:
+        flash = Path(flash).expanduser().resolve()
+        if not flash.is_file() or flash.stat().st_size != bootflash.FLASH_SIZE:
+            raise Failure(f'{flash} is not a boot flash image')
+        if sysinfo is not None:
+            raise Failure('the boot loader writes the SysInfo block; leave out sysinfo or flash')
+        if boot_key is not None and KEY_NAMES.get(boot_key, boot_key) not in VALID_KEYS:
+            raise Failure(f'unknown boot key {boot_key!r}; use {sorted(KEY_NAMES)}')
+        loader = find_loader(flash, firmware, loader, disk)
     layout = Path(layout) if layout else find_layout(cwd)
     if layout is None and elf:
         layout = find_layout(Path(elf).resolve().parent)
-    if layout is None:
+    if layout is None and (flash is None or elf):
         raise Failure('layout.h not found; run from a RepriseOS source tree '
                       'or pass a layout path')
     if profile is not None and not elf:
@@ -882,7 +1001,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
         cpu_mips = IPOD_MIPS
     if battery is not None and not 0 <= battery <= MAX_BATTERY:
         raise Failure(f'battery must be 0 to {MAX_BATTERY}, not {battery}')
-    base, file_offset = parse_layout(layout)
+    base, file_offset = parse_layout(layout) if layout else (None, None)
     if not QEMU.exists():
         raise Failure(f'{QEMU} missing; build QEMU first (see README.md)')
 
@@ -899,14 +1018,18 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
     # The IMG1 header's size field names the resident body. A core asset
     # trailer can follow it, which the bootloader leaves on disk.
     image = firmware.read_bytes()
-    image = image[:IMG1_HEADER + struct.unpack_from('<I', image, 0xC)[0]]
-    (run / 'body.bin').write_bytes(image[IMG1_HEADER:])
-    (run / 'payload.bin').write_bytes(image[file_offset:])
+    if image[:7] == bootflash.IMAGE_MAGIC:
+        image = image[:IMG1_HEADER + struct.unpack_from('<I', image, 0xC)[0]]
+    if flash is None:
+        (run / 'body.bin').write_bytes(image[IMG1_HEADER:])
+        (run / 'payload.bin').write_bytes(image[file_offset:])
     if sysinfo is not None:
         shutil.copyfile(sysinfo, run / 'sysinfo.bin')
     # --disk is never written. Without `persist`,
     # -snapshot keeps guest writes off the clone too.
     clone_file(disk, run / 'disk.img')
+    if flash is not None:
+        install_boot_files(run, flash, firmware, loader)
 
     environment = dict(ENVIRONMENT, HLE_AUDIO_DISK=str(run / 'disk.img'))
     # The I2S model records every FIFO write while AUDIOWAV is set; the file
@@ -930,9 +1053,16 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
         machine += ',storage=ce-ata'
     # The far end of the USB cable: usbhost.py connects here on `usb plug`.
     machine += ',usb-host=usbhost'
-    command = [str(QEMU), '-name', title.replace(',', ',,'), '-M', machine,
-               '-kernel', str(run / 'body.bin'),
-               '-device', f'loader,file={run / "payload.bin"},addr={base:#010x},force-raw=on',
+    if flash is None:
+        # A restart would need the boot loader, so it ends the VM's run.
+        start = ['-kernel', str(run / 'body.bin'),
+                 '-device', f'loader,file={run / "payload.bin"},addr={base:#010x},force-raw=on',
+                 '-no-reboot']
+    else:
+        start = ['-drive', f'if=mtd,format=raw,file={run / "flash.nor"}']
+        if boot_key:
+            start.append('-S')
+    command = [str(QEMU), '-name', title.replace(',', ',,'), '-M', machine, *start,
                '-drive', f'if=ide,format=raw,file={run / "disk.img"}',
                *([] if persist else ['-snapshot']),
                # The dock connector's serial line: serialhost.py connects here.
@@ -941,7 +1071,7 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
                '-qmp', f'unix:{run / "qmp.sock"},server=on,wait=off',
                '-gdb', f'unix:{run / "gdb.sock"},server=on,wait=off',
                '-chardev', f'socket,id=usbhost,path={run / "usb.sock"},server=on,wait=off',
-               '-no-reboot', '-no-shutdown',
+               '-no-shutdown',
                '-display', 'none' if headless else 'sdl',
                *[arg for value in DRIVES.get(drive, []) for arg in ('-global', value)],
                *(['-icount', f'mips={cpu_mips},align=on'] if cpu_mips else []),
@@ -998,7 +1128,8 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
 
     record = {'title': title, 'command': command, 'environment': environment,
               'firmware': {'path': str(firmware), 'sha256': hashlib.sha256(image).hexdigest()},
-              'disk': str(disk), 'layout': str(layout.resolve()), 'profile': profiling,
+              'disk': str(disk), 'layout': str(layout.resolve()) if layout else None,
+              'flash': str(flash) if flash else None, 'boot_key': boot_key, 'profile': profiling,
               'power': power, 'persist': persist, 'record_audio': record_audio,
               'drive': drive, 'cpu_mips': cpu_mips,
               'battery': DEFAULT_BATTERY if battery is None else battery}
@@ -1027,19 +1158,31 @@ def launch(name, firmware, disk, layout=None, title=None, headless=False, pause=
               'headphones': str(run / 'headphones.wav') if record_audio else None}
     for item in accessory or ():
         ACCESSORIES[item](name)
+    if boot_key:
+        with QMP(run) as qmp:
+            hold_boot_key(qmp, KEY_NAMES.get(boot_key, boot_key))
     if not wait:
         result['state'] = 'booting'
         return result
 
     log(f'{name}: waiting for the first stable screen (boot takes ~45-75 s)...')
-    started, previous = time.time(), None
+    started, previous, changed = time.time(), None, time.time()
     while True:         # an accessory needs QMP too, so not one client for all
         time.sleep(5)
         with QMP(run) as qmp:
             frame = qmp.frame()
+            # The Apple logo stands still for longer than two polls. Rockbox, which
+            # starts with Play held, has no logo and uses no layers.
+            starting = (flash is not None and KEY_NAMES.get(boot_key, boot_key) != 's'
+                        and not display_layers(qmp))
         current = None if is_blank(frame) else digest(frame)
-        if current and current == previous:
+        if current != previous:
+            changed = time.time()
+        elif current and not starting:
             break
+        elif current and is_text_screen(frame) and time.time() - changed > BOOT_MESSAGE_WAIT:
+            with QMP(run) as qmp:
+                raise Failure(f'the bootloader stopped with a message; {qmp.shot("stopped")}')
         previous = current
         if time.time() - started > boot_timeout:
             raise Failure(f'no stable screen after {boot_timeout} s; '
