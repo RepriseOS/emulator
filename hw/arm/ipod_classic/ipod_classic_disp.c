@@ -630,8 +630,10 @@ bool ipod_classic_disp_compose(IPodClassicDispState *s, uint16_t *out,
      * window's preview background during slides and preview changes, and the
      * player interface in layer 0 sits over the album art in layer 1. A game
      * selects order 4, which puts its frame in layer 1 in front of the opaque
-     * grey surface in layer 0. Layer 4 has no blend register and stays at the
-     * back.
+     * grey surface in layer 0. Layer 4 has no blend register and is drawn in
+     * front. That is inferred: firmware 2.0.5 uses it for a debug bar of
+     * 320 x 8 at y = 232 (UI_DrawStatsBar, 0x08288d04) over full-screen layers,
+     * where it could not be seen from behind.
      *
      * Without DISP_ALPHA every layer is opaque and slot order is Z order, the
      * video window at the back and then the lowest slot index. Without alpha
@@ -652,7 +654,6 @@ bool ipod_classic_disp_compose(IPodClassicDispState *s, uint16_t *out,
             }
             order = 1;
         }
-        drew |= disp_draw_layer(s, 4, fb, width, height);
         for (int p = 0; p < S5L8702_DISP_NLAYER; p++) {
             for (int c = 0; c < S5L8702_DISP_NLAYER; c++) {
                 if (disp_order[order][c] == p) {
@@ -660,6 +661,7 @@ bool ipod_classic_disp_compose(IPodClassicDispState *s, uint16_t *out,
                 }
             }
         }
+        drew |= disp_draw_layer(s, 4, fb, width, height);
     } else {
         drew |= disp_draw_video(s, fb, width, height);
         for (int k = 0; k < S5L8702_DISP_NSLOTS; k++) {
