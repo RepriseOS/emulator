@@ -178,6 +178,7 @@ TODO: interlacing, the fifth mixer window, and the encoder's filters.
 | `flash` disk profile | typical adapter figures |
 | screen refresh | 60 Hz; not measured |
 | time to decode a video frame | 1 ms; not measured |
+| display layer 4 | in front of all others; inferred from the debug bar of firmware 2.0.5 |
 | colour order of MPEG-4 pictures | Cb before Cr; not measured |
 | TV picture | no filter in the scaler, windows always above the video; not compared with a TV |
 | hidden TV window | priority 0 hides a window, as in Samsung's later chips |
