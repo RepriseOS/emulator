@@ -56,7 +56,14 @@
  *
  * The rows are 32 bytes apart. Every four bytes of them are in reverse order.
  *
- * TODO: the JPEG decoding of the osos, which starts at +0x5000c (0x08090d50).
+ * The osos (0x08090d50) decodes two blocks at a time, with an interrupt after
+ * each pair:
+ *
+ *   +0x00004       bit 6: interrupt when a pair is done, with bit 1 of +0x60004
+ *   +0x00010       0x10100 selects this mode
+ *   +0x5000c       0x80 before a pair. Bit 30 picks the output address:
+ *                  +0x6002c when clear, +0x6003c when set
+ *   +0x60004       bit 1: see +0x00004
  *
  * SPDX-License-Identifier: GPL-2.0-or-later
  */
@@ -85,11 +92,13 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicVDecState, IPOD_CLASSIC_VDEC)
 #define S5L8702_MPEG4_MEM_SIZE  0x70000
 #define S5L8702_MPEG4_IRQSTAT   0x00000
 #define S5L8702_MPEG4_IRQ_DONE  (1u << 6)
+#define S5L8702_MPEG4_IRQMASK   0x00004 /* the handler of the osos reads it */
 #define S5L8702_MPEG4_START     0x1000c
 #define S5L8702_MPEG4_START_GO  12
 #define S5L8702_MPEG4_REGS      0x60000 /* the sub-block that is kept */
 #define S5L8702_MPEG4_STATUS    0x000
 #define S5L8702_MPEG4_DECODED   (1u << 1)
+#define S5L8702_MPEG4_IRQ_ENABLE 0x004  /* bits of STATUS */
 #define S5L8702_MPEG4_DATA      0x018
 #define S5L8702_MPEG4_DATA_END  0x01c
 #define S5L8702_MPEG4_OUT_Y     0x03c
@@ -98,6 +107,9 @@ OBJECT_DECLARE_SIMPLE_TYPE(IPodClassicVDecState, IPOD_CLASSIC_VDEC)
 
 #define S5L8702_JPEG_MODE       0x00010
 #define S5L8702_JPEG_MODE_ON    0x100
+#define S5L8702_JPEG_MODE_PAIRS 0x10100 /* the osos */
+#define S5L8702_JPEG_COMMAND    0x5000c
+#define S5L8702_JPEG_COMMAND_OUT2 (1u << 30)
 #define S5L8702_JPEG_QUANT      0x41200 /* two tables */
 #define S5L8702_JPEG_QUANT_END  0x41400
 #define S5L8702_JPEG_BLOCK      0x41800
@@ -134,9 +146,11 @@ struct IPodClassicVDecState {
     uint32_t h264[S5L8702_H264_MEM_SIZE / 4];
     uint32_t mpeg4[0x100 / 4];  /* sub-block at +0x60000 */
     uint32_t mpeg4_irqstat;
+    uint32_t mpeg4_irqmask;
     uint32_t jpeg_mode;
     uint32_t jpeg_quant[2 * 64];
     uint32_t jpeg_block;    /* index of the next block */
+    uint32_t jpeg_command;
     uint32_t edge[S5L8702_EDGE_MEM_SIZE / 4];
     uint32_t pending;       /* latched edge interrupts, VIC1 bits */
 
